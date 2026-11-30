@@ -26,6 +26,37 @@ export interface ReportLead {
   projectAmount: number | null; projectTermMonths: number | null; projectHasDownPayment: boolean | null; projectDownPayment: number | null;
   metaPlatform: string | null; metaCampaignName: string | null; metaFormName: string | null;
   owner: { fullName: string } | null;
+  /** Xodimlar (operatorlar) bajargan o'zgarishlar (bosqich, qayta aloqa) - kim ishlaganini aniqlash uchun */
+  stageLogs: { fromStage: string | null; toStage: string; callbackAt: Date | null; createdAt: Date; user: { id: string; fullName: string; firstName: string | null; lastName: string | null } | null }[];
+}
+
+/** Xodim ismi: ism-familiya (bo'lsa), aks holda to'liq ism */
+const personName = (u: { fullName: string; firstName: string | null; lastName: string | null }) => [u.firstName, u.lastName].filter(Boolean).join(" ").trim() || u.fullName;
+/** Lid bilan oxirgi ishlagan xodim */
+export const lastWorker = (l: ReportLead) => { const u = [...l.stageLogs].reverse().find((x) => x.user)?.user; return u ? personName(u) : ""; };
+
+/**
+ * Xodimlar bo'yicha: kimlar lidlar bilan ishlagani (bosqichlar tarixi bo'yicha): ishlagan lidlar, birinchi aloqa
+ * ("Yangi lead"dan o'tkazgan), qayta aloqalar, uchrashuv belgilagan, shartnomaga va "Sifatsiz"ga o'tkazgan.
+ */
+export function workerStats(leads: ReportLead[]) {
+  const m = new Map<string, { key: string; handled: Set<string>; firstContacts: number; followUps: number; meetings: number; contracts: number; unqualified: number }>();
+  for (const l of leads) {
+    for (const g of l.stageLogs) {
+      if (!g.user || !g.fromStage) continue; // lid yaratilishi (administrator qo'shgan) ishlash hisoblanmaydi
+      const r = m.get(g.user.id) ?? { key: personName(g.user), handled: new Set<string>(), firstContacts: 0, followUps: 0, meetings: 0, contracts: 0, unqualified: 0 };
+      r.handled.add(l.id);
+      if (g.fromStage === "NEW" && g.toStage !== "NEW") r.firstContacts++;
+      if (g.callbackAt) r.followUps++;
+      if (g.toStage !== g.fromStage) {
+        if (g.toStage === "MEETING") r.meetings++;
+        if (g.toStage === "CONTRACT") r.contracts++;
+        if (g.toStage === "UNQUALIFIED") r.unqualified++;
+      }
+      m.set(g.user.id, r);
+    }
+  }
+  return [...m.values()].map((r) => ({ ...r, handled: r.handled.size })).sort((a, b) => b.handled - a.handled);
 }
 
 const TZ = 5 * 3600_000;
@@ -61,7 +92,7 @@ export function leadRows(leads: ReportLead[], cal: WorkCalendar) {
     "Kampaniya": l.metaCampaignName ?? "",
     "Forma": l.metaFormName ?? "",
     "Bosqich": STAGE_UZ[l.stage] ?? l.stage,
-    "Mas'ul": l.owner?.fullName ?? "",
+    "Xodim": lastWorker(l),
     "Birinchi aloqa": fmt(l.respondedAt),
     "Qayta aloqalar soni": followUps(l),
     "Qayta aloqa vaqti": fmt(l.callbackAt),
@@ -113,7 +144,7 @@ export function buildSummary(leads: ReportLead[], cal: WorkCalendar, from: strin
     totals: { ...count(leads), followLeads: leads.filter((l) => followUps(l) > 0).length, followTotal: leads.reduce((a, l) => a + followUps(l), 0) },
     stages: Object.keys(STAGE_UZ).map((s) => ({ stage: s, n: leads.filter((l) => l.stage === s).length })),
     sources: group(sourceOf),
-    operators: group((l) => l.owner?.fullName ?? ""),
+    operators: workerStats(leads),
     loss: [...Object.keys(LOSS_UZ).map((r) => ({ reason: r, n: unq.filter((l) => l.lossReasons.includes(r)).length })), { reason: "NONE", n: unq.filter((l) => !l.lossReasons.length).length }],
     categories: Object.keys(CATEGORY_UZ).map((c) => {
       const ls = leads.filter((l) => l.projectCategories.includes(c));
@@ -151,8 +182,8 @@ export function buildWorkbook(leads: ReportLead[], cal: WorkCalendar, from: stri
   const days: (string | number)[][] = [["Kun", "Lidlar", "Aloqaga chiqilgan", "Uchrashuv+", "Shartnoma", "Sifatsiz"], ...s.days.map((d) => [d.day, d.n, d.contacted, d.meetings, d.contracts, d.unqualified])];
   const sources: (string | number)[][] = [["Manba", "Lidlar", "Aloqaga chiqilgan", "Uchrashuv+", "Shartnoma", "Sifatsiz", "Konversiya (shartnoma)"],
     ...s.sources.map((x) => [x.key, x.n, x.contacted, x.meetings, x.contracts, x.unqualified, pct(x.contracts, x.n)])];
-  const operators: (string | number)[][] = [["Mas'ul", "Lidlar", "Aloqaga chiqilgan", "Uchrashuv+", "Shartnoma", "Sifatsiz"],
-    ...s.operators.map((x) => [x.key || "Biriktirilmagan", x.n, x.contacted, x.meetings, x.contracts, x.unqualified])];
+  const operators: (string | number)[][] = [["Xodim", "Ishlagan lidlar", "Birinchi aloqa", "Qayta aloqalar", "Uchrashuv belgilagan", "Shartnoma", "Sifatsizga o'tkazgan"],
+    ...s.operators.map((x) => [x.key, x.handled, x.firstContacts, x.followUps, x.meetings, x.contracts, x.unqualified])];
   const loss: (string | number)[][] = [["Rad etish sababi", "Lidlar", "Sifatsizlar ichida ulush"], ...s.loss.map((x) => [x.reason === "NONE" ? "Sabab ko'rsatilmagan" : LOSS_UZ[x.reason], x.n, pct(x.n, T.unqualified)])];
   const cats: (string | number)[][] = [["Loyiha turi", "Lidlar", "Shartnoma", "O'rtacha summa (so'm)"], ...s.categories.map((x) => [CATEGORY_UZ[x.category], x.n, x.contracts, dash(x.avgAmount)])];
 
@@ -163,7 +194,7 @@ export function buildWorkbook(leads: ReportLead[], cal: WorkCalendar, from: stri
   add("Lidlar", rows.length ? XLSX.utils.json_to_sheet(rows) : XLSX.utils.aoa_to_sheet([["Bu davrda lid yo'q"]]), lw);
   add("Kunlar", XLSX.utils.aoa_to_sheet(days), [12, 10, 18, 12, 12, 10]);
   add("Manbalar", XLSX.utils.aoa_to_sheet(sources), [20, 10, 18, 12, 12, 10, 22]);
-  add("Operatorlar", XLSX.utils.aoa_to_sheet(operators), [28, 10, 18, 12, 12, 10]);
+  add("Xodimlar", XLSX.utils.aoa_to_sheet(operators), [28, 16, 15, 15, 20, 12, 20]);
   add("Rad etish sabablari", XLSX.utils.aoa_to_sheet(loss), [30, 10, 24]);
   add("Loyiha turlari", XLSX.utils.aoa_to_sheet(cats), [24, 10, 12, 22]);
   return XLSX.write(wb, { type: "buffer", bookType: "xlsx" }) as Buffer;
@@ -172,7 +203,7 @@ export function buildWorkbook(leads: ReportLead[], cal: WorkCalendar, from: stri
 /** Power BI uchun CSV (UTF-8 BOM - Excel/Power BI kirill va o'zbek harflarini to'g'ri o'qiydi) */
 export function buildCsv(leads: ReportLead[], cal: WorkCalendar): string {
   const rows = leadRows(leads, cal);
-  const head = rows.length ? Object.keys(rows[0]) : Object.keys(leadRows([{ id: "", createdAt: new Date(), name: "", phone: null, source: null, stage: "NEW", respondedAt: null, resolvedAt: null, meetingAt: null, callbackAt: null, callbackCount: 0, lossReasons: [], lossTerm: null, lossNote: null, projectCategories: [], projectRawCollateral: null, projectAsset: null, projectPurpose: null, projectAmount: null, projectTermMonths: null, projectHasDownPayment: null, projectDownPayment: null, metaPlatform: null, metaCampaignName: null, metaFormName: null, owner: null }], cal)[0]);
+  const head = rows.length ? Object.keys(rows[0]) : Object.keys(leadRows([{ id: "", createdAt: new Date(), name: "", phone: null, source: null, stage: "NEW", respondedAt: null, resolvedAt: null, meetingAt: null, callbackAt: null, callbackCount: 0, lossReasons: [], lossTerm: null, lossNote: null, projectCategories: [], projectRawCollateral: null, projectAsset: null, projectPurpose: null, projectAmount: null, projectTermMonths: null, projectHasDownPayment: null, projectDownPayment: null, metaPlatform: null, metaCampaignName: null, metaFormName: null, owner: null, stageLogs: [] }], cal)[0]);
   const esc = (v: unknown) => { const s = String(v ?? ""); return /[",\n\r;]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
   return "﻿" + [head.join(","), ...rows.map((r) => head.map((h) => esc((r as Record<string, unknown>)[h])).join(","))].join("\r\n") + "\r\n";
 }
