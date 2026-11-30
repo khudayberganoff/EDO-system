@@ -3,7 +3,6 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, Pause, Briefcase, CalendarClock, Clock, Facebook, FileSpreadsheet, Repeat, History, Instagram, LayoutList, Phone, PhoneIncoming, PhoneMissed, PhoneOutgoing, Plus, Rows3, Trash2, X } from "lucide-react";
 import clsx from "clsx";
 import { LOSS_REASONS, PROJECT_CATEGORIES, createLead, deleteLead, downloadLeadsReport, fetchLeadHistory, fetchLeads, fetchSlaSettings, fetchPhoneCalls, followUps, updateLead, type Lead, type LeadInput, type LeadStage, type LossReason, type ProjectCategory } from "../../api/calls";
-import { useAuth } from "../../context/AuthContext";
 import { CALL_STATUS, RecordingPlayer, fmtDur } from "./PhoneCallsTab";
 import { LEAD_STAGES, TONE_CLASSES, stageTitleKey } from "../../utils/leadStages";
 import { useLanguage } from "../../i18n/LanguageContext";
@@ -48,7 +47,6 @@ export function LeadsBoard({ canEdit, isAdmin }: { canEdit: boolean; isAdmin: bo
   // Uchrashuv/qayta bog'lanish bosqichiga ko'chirishda sana so'raladi
   const [pendingMove, setPendingMove] = useState<{ lead: Lead; stage: LeadStage } | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const { user } = useAuth();
   const [reportOpen, setReportOpen] = useState(false);
   // Kartochka ko'rinishi: ixcham (bir qator - ism va muddat) yoki batafsil. Tanlov brauzerda eslab qolinadi.
   const [compact, setCompact] = useState<boolean>(() => {
@@ -106,12 +104,9 @@ export function LeadsBoard({ canEdit, isAdmin }: { canEdit: boolean; isAdmin: bo
       <div className="mb-4 flex items-center justify-between gap-3">
         <p className="text-sm text-slate-500">{t("calls.leads.help")}</p>
         <div className="flex shrink-0 items-center gap-2">
-        {/* Hisobot - rahbariyat va administrator */}
-        {user?.role !== "OPERATOR" && (
-          <button onClick={() => setReportOpen(true)} className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-700 shadow-sm transition hover:bg-slate-50">
-            <FileSpreadsheet size={16} className="text-emerald-600" /> {t("report.button")}
-          </button>
-        )}
+        <button onClick={() => setReportOpen(true)} className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-700 shadow-sm transition hover:bg-slate-50">
+          <FileSpreadsheet size={16} className="text-emerald-600" /> {t("report.button")}
+        </button>
         <button onClick={toggleView} title={compact ? t("calls.leads.viewFull") : t("calls.leads.viewCompact")} className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-700 shadow-sm transition hover:bg-slate-50">
           {compact ? <LayoutList size={16} /> : <Rows3 size={16} />} {compact ? t("calls.leads.viewFull") : t("calls.leads.viewCompact")}
         </button>
