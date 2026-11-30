@@ -17,6 +17,9 @@ export class CallsController {
     res.send(buf);
   }
 
+  @Get("report/summary") @ApiOperation({ summary: "Davr xulosasi: ko'rsatkichlar, manbalar, operatorlar, rad etish sabablari, kunlar" })
+  reportSummary(@Query() q: ReportQueryDto, @CurrentUser() user: AuthenticatedUser) { return this.calls.reportSummary(user, q.from, q.to); }
+
   @Get("report/feed-token") @ApiOperation({ summary: "Power BI havolasi tokeni (administrator)" })
   feedToken(@CurrentUser() user: AuthenticatedUser) { return this.calls.reportFeedToken(user); }
 

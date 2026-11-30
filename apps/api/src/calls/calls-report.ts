@@ -84,70 +84,79 @@ export function leadRows(leads: ReportLead[], cal: WorkCalendar) {
 }
 
 const pct = (a: number, b: number) => (b ? `${Math.round((a / b) * 1000) / 10}%` : "—");
-const avg = (xs: number[]) => (xs.length ? Math.round((xs.reduce((a, b) => a + b, 0) / xs.length) * 10) / 10 : "—");
+
+/** Davr xulosasi (kalitlar bilan - interfeys o'zi tarjima qiladi; Excel ham shundan quriladi) */
+export function buildSummary(leads: ReportLead[], cal: WorkCalendar, from: string, to: string) {
+  const resp = (ls: ReportLead[]) => ls.filter((l) => l.respondedAt).map((l) => businessHoursBetween(l.createdAt, l.respondedAt!, cal));
+  const avgNum = (xs: number[]) => (xs.length ? Math.round((xs.reduce((a, b) => a + b, 0) / xs.length) * 10) / 10 : null);
+  const count = (ls: ReportLead[]) => ({
+    n: ls.length,
+    contacted: ls.filter((l) => l.respondedAt).length,
+    avgResponse: avgNum(resp(ls)),
+    meetings: ls.filter((l) => MEETING_PLUS.includes(l.stage)).length,
+    contracts: ls.filter((l) => l.stage === "CONTRACT").length,
+    unqualified: ls.filter((l) => l.stage === "UNQUALIFIED").length,
+  });
+  const group = (key: (l: ReportLead) => string) => {
+    const m = new Map<string, ReportLead[]>();
+    for (const l of leads) m.set(key(l), [...(m.get(key(l)) ?? []), l]);
+    return [...m.entries()].sort((a, b) => b[1].length - a[1].length).map(([k, ls]) => ({ key: k, ...count(ls) }));
+  };
+  const { start, end } = periodRange(from, to);
+  const days: ({ day: string } & ReturnType<typeof count>)[] = [];
+  for (let t = start.getTime(); t < end.getTime(); t += 86_400_000) {
+    const d = day(new Date(t));
+    days.push({ day: d, ...count(leads.filter((l) => day(l.createdAt) === d)) });
+  }
+  const unq = leads.filter((l) => l.stage === "UNQUALIFIED");
+  return {
+    from, to,
+    totals: { ...count(leads), followLeads: leads.filter((l) => followUps(l) > 0).length, followTotal: leads.reduce((a, l) => a + followUps(l), 0) },
+    stages: Object.keys(STAGE_UZ).map((s) => ({ stage: s, n: leads.filter((l) => l.stage === s).length })),
+    sources: group(sourceOf),
+    operators: group((l) => l.owner?.fullName ?? ""),
+    loss: [...Object.keys(LOSS_UZ).map((r) => ({ reason: r, n: unq.filter((l) => l.lossReasons.includes(r)).length })), { reason: "NONE", n: unq.filter((l) => !l.lossReasons.length).length }],
+    categories: Object.keys(CATEGORY_UZ).map((c) => {
+      const ls = leads.filter((l) => l.projectCategories.includes(c));
+      const sums = ls.map((l) => l.projectAmount).filter((x): x is number => typeof x === "number");
+      return { category: c, n: ls.length, contracts: ls.filter((l) => l.stage === "CONTRACT").length, avgAmount: sums.length ? Math.round(sums.reduce((a, b) => a + b, 0) / sums.length) : null };
+    }),
+    days,
+  };
+}
+export type ReportSummary = ReturnType<typeof buildSummary>;
 
 /** Excel: Xulosa, Lidlar, Kunlar, Manbalar, Rad etish sabablari, Loyiha turlari */
 export function buildWorkbook(leads: ReportLead[], cal: WorkCalendar, from: string, to: string): Buffer {
   const rows = leadRows(leads, cal);
-  const total = leads.length;
-  const contacted = leads.filter((l) => l.respondedAt).length;
-  const responses = leads.filter((l) => l.respondedAt).map((l) => businessHoursBetween(l.createdAt, l.respondedAt!, cal));
-  const meetings = leads.filter((l) => MEETING_PLUS.includes(l.stage)).length;
-  const contracts = leads.filter((l) => l.stage === "CONTRACT").length;
-  const unq = leads.filter((l) => l.stage === "UNQUALIFIED").length;
-  const withFollow = leads.filter((l) => followUps(l) > 0);
-
+  const s = buildSummary(leads, cal, from, to);
+  const T = s.totals;
+  const dash = (v: number | null) => (v === null ? "—" : v);
   const summary: (string | number)[][] = [
     ["Lidlar hisoboti", `${from} — ${to}`],
     ["Tuzilgan", fmt(new Date())],
     [],
     ["Ko'rsatkich", "Qiymat", "Ulush"],
-    ["Kelgan lidlar", total, ""],
-    ["Aloqaga chiqilgan", contacted, pct(contacted, total)],
-    ["Javob berilmagan", total - contacted, pct(total - contacted, total)],
-    ["O'rtacha birinchi javob (ish soati)", avg(responses), ""],
-    ["Qayta aloqa belgilangan lidlar", withFollow.length, pct(withFollow.length, total)],
-    ["Jami qayta aloqalar", withFollow.reduce((a, l) => a + followUps(l), 0), ""],
-    ["Uchrashuv belgilangan (va keyingi bosqichlar)", meetings, pct(meetings, total)],
-    ["Shartnoma qilingan", contracts, pct(contracts, total)],
-    ["Sifatsiz (rad etilgan)", unq, pct(unq, total)],
+    ["Kelgan lidlar", T.n, ""],
+    ["Aloqaga chiqilgan", T.contacted, pct(T.contacted, T.n)],
+    ["Javob berilmagan", T.n - T.contacted, pct(T.n - T.contacted, T.n)],
+    ["O'rtacha birinchi javob (ish soati)", dash(T.avgResponse), ""],
+    ["Qayta aloqa belgilangan lidlar", T.followLeads, pct(T.followLeads, T.n)],
+    ["Jami qayta aloqalar", T.followTotal, ""],
+    ["Uchrashuv belgilangan (va keyingi bosqichlar)", T.meetings, pct(T.meetings, T.n)],
+    ["Shartnoma qilingan", T.contracts, pct(T.contracts, T.n)],
+    ["Sifatsiz (rad etilgan)", T.unqualified, pct(T.unqualified, T.n)],
     [],
     ["Hozirgi bosqich", "Lidlar", "Ulush"],
-    ...Object.entries(STAGE_UZ).map(([k, v]) => { const n = leads.filter((l) => l.stage === k).length; return [v, n, pct(n, total)]; }),
+    ...s.stages.map((x) => [STAGE_UZ[x.stage], x.n, pct(x.n, T.n)]),
   ];
-
-  // Kunlar bo'yicha (davrdagi har bir kun, lid kelmagan kunlar ham)
-  const days: (string | number)[][] = [["Kun", "Lidlar", "Aloqaga chiqilgan", "Uchrashuv+", "Shartnoma", "Sifatsiz"]];
-  const { start, end } = periodRange(from, to);
-  for (let t = start.getTime(); t < end.getTime(); t += 86_400_000) {
-    const d = day(new Date(t));
-    const ls = leads.filter((l) => day(l.createdAt) === d);
-    days.push([d, ls.length, ls.filter((l) => l.respondedAt).length, ls.filter((l) => MEETING_PLUS.includes(l.stage)).length, ls.filter((l) => l.stage === "CONTRACT").length, ls.filter((l) => l.stage === "UNQUALIFIED").length]);
-  }
-
-  const bySource = new Map<string, ReportLead[]>();
-  for (const l of leads) bySource.set(sourceOf(l), [...(bySource.get(sourceOf(l)) ?? []), l]);
-  const sources: (string | number)[][] = [["Manba", "Lidlar", "Aloqaga chiqilgan", "O'rtacha javob (ish soati)", "Uchrashuv+", "Shartnoma", "Sifatsiz", "Konversiya (shartnoma)"]];
-  for (const [s, ls] of [...bySource.entries()].sort((a, b) => b[1].length - a[1].length)) {
-    const r = ls.filter((l) => l.respondedAt).map((l) => businessHoursBetween(l.createdAt, l.respondedAt!, cal));
-    const c = ls.filter((l) => l.stage === "CONTRACT").length;
-    sources.push([s, ls.length, r.length, avg(r), ls.filter((l) => MEETING_PLUS.includes(l.stage)).length, c, ls.filter((l) => l.stage === "UNQUALIFIED").length, pct(c, ls.length)]);
-  }
-
-  const loss: (string | number)[][] = [["Rad etish sababi", "Lidlar", "Sifatsizlar ichida ulush"]];
-  for (const [k, v] of Object.entries(LOSS_UZ)) {
-    const n = leads.filter((l) => l.stage === "UNQUALIFIED" && l.lossReasons.includes(k)).length;
-    loss.push([v, n, pct(n, unq)]);
-  }
-  const noReason = leads.filter((l) => l.stage === "UNQUALIFIED" && !l.lossReasons.length).length;
-  loss.push(["Sabab ko'rsatilmagan", noReason, pct(noReason, unq)]);
-
-  const cats: (string | number)[][] = [["Loyiha turi", "Lidlar", "Shartnoma", "O'rtacha summa (so'm)"]];
-  for (const [k, v] of Object.entries(CATEGORY_UZ)) {
-    const ls = leads.filter((l) => l.projectCategories.includes(k));
-    const sums = ls.map((l) => l.projectAmount).filter((x): x is number => typeof x === "number");
-    cats.push([v, ls.length, ls.filter((l) => l.stage === "CONTRACT").length, sums.length ? Math.round(sums.reduce((a, b) => a + b, 0) / sums.length) : "—"]);
-  }
+  const days: (string | number)[][] = [["Kun", "Lidlar", "Aloqaga chiqilgan", "Uchrashuv+", "Shartnoma", "Sifatsiz"], ...s.days.map((d) => [d.day, d.n, d.contacted, d.meetings, d.contracts, d.unqualified])];
+  const sources: (string | number)[][] = [["Manba", "Lidlar", "Aloqaga chiqilgan", "O'rtacha javob (ish soati)", "Uchrashuv+", "Shartnoma", "Sifatsiz", "Konversiya (shartnoma)"],
+    ...s.sources.map((x) => [x.key, x.n, x.contacted, dash(x.avgResponse), x.meetings, x.contracts, x.unqualified, pct(x.contracts, x.n)])];
+  const operators: (string | number)[][] = [["Mas'ul", "Lidlar", "Aloqaga chiqilgan", "O'rtacha javob (ish soati)", "Uchrashuv+", "Shartnoma", "Sifatsiz"],
+    ...s.operators.map((x) => [x.key || "Biriktirilmagan", x.n, x.contacted, dash(x.avgResponse), x.meetings, x.contracts, x.unqualified])];
+  const loss: (string | number)[][] = [["Rad etish sababi", "Lidlar", "Sifatsizlar ichida ulush"], ...s.loss.map((x) => [x.reason === "NONE" ? "Sabab ko'rsatilmagan" : LOSS_UZ[x.reason], x.n, pct(x.n, T.unqualified)])];
+  const cats: (string | number)[][] = [["Loyiha turi", "Lidlar", "Shartnoma", "O'rtacha summa (so'm)"], ...s.categories.map((x) => [CATEGORY_UZ[x.category], x.n, x.contracts, dash(x.avgAmount)])];
 
   const wb = XLSX.utils.book_new();
   const add = (name: string, ws: XLSX.WorkSheet, widths: number[]) => { ws["!cols"] = widths.map((w) => ({ wch: w })); XLSX.utils.book_append_sheet(wb, ws, name); };
@@ -156,6 +165,7 @@ export function buildWorkbook(leads: ReportLead[], cal: WorkCalendar, from: stri
   add("Lidlar", rows.length ? XLSX.utils.json_to_sheet(rows) : XLSX.utils.aoa_to_sheet([["Bu davrda lid yo'q"]]), lw);
   add("Kunlar", XLSX.utils.aoa_to_sheet(days), [12, 10, 18, 12, 12, 10]);
   add("Manbalar", XLSX.utils.aoa_to_sheet(sources), [20, 10, 18, 24, 12, 12, 10, 22]);
+  add("Operatorlar", XLSX.utils.aoa_to_sheet(operators), [28, 10, 18, 24, 12, 12, 10]);
   add("Rad etish sabablari", XLSX.utils.aoa_to_sheet(loss), [30, 10, 24]);
   add("Loyiha turlari", XLSX.utils.aoa_to_sheet(cats), [24, 10, 12, 22]);
   return XLSX.write(wb, { type: "buffer", bookType: "xlsx" }) as Buffer;
