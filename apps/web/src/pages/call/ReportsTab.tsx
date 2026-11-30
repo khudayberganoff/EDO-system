@@ -85,7 +85,7 @@ export function ReportsTab() {
           </div>
 
           <Card title={t("report.bySource")}><CountsTable rows={data.sources} first={t("report.source")} /></Card>
-          <Card title={t("report.byOperator")}><CountsTable rows={data.operators.map((o) => ({ ...o, key: o.key || t("report.unassigned") }))} first={t("report.operator")} /></Card>
+          <Card title={t("report.byOperator")}><WorkersTable rows={data.operators} /></Card>
 
           <Card title={t("report.byCategory")}>
             <Bars rows={data.categories.map((c) => ({ label: t(`calls.project.cat.${c.category}` as TranslationKey), n: c.n, extra: c.contracts ? t("report.contractsN", { n: c.contracts }) : "" }))} total={T.n} color={() => "bg-brand-600"} />
@@ -203,6 +203,35 @@ function CountsTable({ rows, first }: { rows: ({ key: string } & ReportCounts)[]
           ))}
         </tbody>
       </table>
+    </div>
+  );
+}
+
+/** Xodimlar: kim nechta lid bilan ishlagani va natijalari (bosqichlar tarixidan) */
+function WorkersTable({ rows }: { rows: { key: string; handled: number; firstContacts: number; followUps: number; meetings: number; contracts: number; unqualified: number }[] }) {
+  const { t } = useLanguage();
+  if (!rows.length) return <p className="text-sm text-slate-400">{t("report.noWorkers")}</p>;
+  const cols: [TranslationKey, keyof (typeof rows)[number], string?][] = [
+    ["report.w.handled", "handled"], ["report.w.firstContacts", "firstContacts"], ["report.w.followUps", "followUps"],
+    ["report.w.meetings", "meetings"], ["report.w.contracts", "contracts", "text-emerald-700"], ["report.w.unqualified", "unqualified", "text-rose-600"],
+  ];
+  return (
+    <div className="overflow-x-auto">
+      <table className="w-full min-w-[640px] text-sm">
+        <thead><tr className="border-b border-slate-200 text-left text-xs text-slate-500">
+          <th className="py-2 pr-3 font-medium">{t("report.operator")}</th>
+          {cols.map(([k]) => <th key={k} className="px-2 py-2 text-right font-medium">{t(k)}</th>)}
+        </tr></thead>
+        <tbody className="divide-y divide-slate-100">
+          {rows.map((r) => (
+            <tr key={r.key}>
+              <td className="py-2 pr-3 text-slate-800">{r.key}</td>
+              {cols.map(([k, f, cls], i) => <td key={k} className={clsx("px-2 py-2 text-right tabular-nums", i === 0 && "font-semibold", cls)}>{r[f]}</td>)}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p className="mt-2 text-xs text-slate-400">{t("report.w.hint")}</p>
     </div>
   );
 }

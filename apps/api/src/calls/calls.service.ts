@@ -23,6 +23,12 @@ const REPORT_SELECT = {
   projectCategories: true, projectRawCollateral: true, projectAsset: true, projectPurpose: true, projectAmount: true,
   projectTermMonths: true, projectHasDownPayment: true, projectDownPayment: true,
   metaPlatform: true, metaCampaignName: true, metaFormName: true, owner: { select: { fullName: true } },
+  // Kim ishlagani - bosqichlar tarixidan (avtomatik o'tishlar - userId bo'sh)
+  stageLogs: {
+    // Faqat Call-markaz xodimlari (operatorlar): administrator va rahbariyat o'zgarishlari xodimlar hisobiga kirmaydi
+    where: { user: { role: "OPERATOR" } }, orderBy: { createdAt: "asc" },
+    select: { fromStage: true, toStage: true, callbackAt: true, createdAt: true, user: { select: { id: true, fullName: true, firstName: true, lastName: true } } },
+  },
 } as const;
 
 /** Loyiha maydonlari (DTO'dan): berilmaganlari o'zgarmaydi; oldindan to'lov "yo'q" bo'lsa summa tozalanadi */

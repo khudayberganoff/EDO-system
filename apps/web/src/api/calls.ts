@@ -269,7 +269,8 @@ export interface ReportSummary {
   totals: ReportCounts & { followLeads: number; followTotal: number };
   stages: { stage: LeadStage; n: number }[];
   sources: ({ key: string } & ReportCounts)[];
-  operators: ({ key: string } & ReportCounts)[];
+  /** Xodimlar - bosqichlar tarixi bo'yicha kim lidlar bilan ishlagani */
+  operators: { key: string; handled: number; firstContacts: number; followUps: number; meetings: number; contracts: number; unqualified: number }[];
   loss: { reason: LossReason | "NONE"; n: number }[];
   categories: { category: ProjectCategory; n: number; contracts: number; avgAmount: number | null }[];
   days: ({ day: string } & ReportCounts)[];
