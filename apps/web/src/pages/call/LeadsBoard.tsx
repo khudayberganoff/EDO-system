@@ -73,21 +73,13 @@ export function LeadsBoard({ canEdit, isAdmin }: { canEdit: boolean; isAdmin: bo
     return m;
   }, [leads]);
 
-  // Muddat ko'rsatkichlari: javob kutayotganlar, kechikkanlar, o'rtacha vaqtlar (oxirgi 30 kun)
+  // Muddat ko'rsatkichlari: javob kutayotganlar va kechikkanlar
   const stats = useMemo(() => {
     const list = leads.filter((l) => l.sla);
-    const since = Date.now() - 30 * 86_400_000;
-    const recent = list.filter((l) => +new Date(l.createdAt) >= since);
-    const avg = (xs: (number | null | undefined)[]) => {
-      const v = xs.filter((x): x is number => typeof x === "number");
-      return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null;
-    };
     return {
       waiting: list.filter((l) => !l.sla!.responded).length,
       lateResponse: list.filter((l) => l.sla!.responseOverdue).length,
       lateResolve: list.filter((l) => l.sla!.resolveOverdue).length,
-      avgResponse: avg(recent.map((l) => l.sla!.responseHours)),
-      avgResolve: avg(recent.map((l) => l.sla!.resolveHours)),
     };
   }, [leads]);
 
@@ -128,8 +120,6 @@ export function LeadsBoard({ canEdit, isAdmin }: { canEdit: boolean; isAdmin: bo
         <span className={clsx("flex items-center gap-1.5 rounded-full px-3 py-1.5 font-medium", stats.lateResolve ? "bg-rose-100 text-rose-700" : "bg-slate-100 text-slate-600")}>
           {stats.lateResolve ? <AlertTriangle size={13} /> : <Clock size={13} />} {t("calls.sla.resolveLate", { n: stats.lateResolve })}
         </span>
-        <span className="rounded-full bg-slate-100 px-3 py-1.5 text-slate-600" title={t("calls.sla.avgHint")}>{t("calls.sla.avgResponse")}: <b>{stats.avgResponse === null ? "—" : fmtHours(stats.avgResponse, t, dayLen)}</b></span>
-        <span className="rounded-full bg-slate-100 px-3 py-1.5 text-slate-600" title={t("calls.sla.avgHint")}>{t("calls.sla.avgResolve")}: <b>{stats.avgResolve === null ? "—" : fmtHours(stats.avgResolve, t, dayLen)}</b></span>
         {slaCfg && (
           <span className={clsx("rounded-full px-3 py-1.5", slaCfg.workingNow ? "bg-emerald-50 text-emerald-700" : "bg-amber-50 text-amber-800")} title={t("calls.sla.rulesHint", { r: slaCfg.responseHours, s: slaCfg.resolveHours })}>
             {t("calls.sla.workTime", { from: slaCfg.workStart, to: slaCfg.workEnd })}{slaCfg.workingNow ? "" : ` · ${t("calls.sla.paused")}`}

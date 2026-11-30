@@ -11,7 +11,7 @@ Havola CSV jadval qaytaradi — oxirgi 365 kundagi barcha lidlar, har bir lid bi
 1. *Get Data (Ma'lumot olish) → Web (Veb)* → havolani qo'ying → OK.
 2. Kirish turi: **Anonymous** → *Connect*.
 3. *Transform Data*: `Kelgan kun` → **Date**, `Kelgan vaqt`, `Birinchi aloqa`, `Qayta aloqa vaqti`, `Uchrashuv vaqti`,
-   `Natija vaqti` → **Date/Time**, raqamli ustunlar (`Javob vaqti (ish soati)`, `Qayta aloqalar soni`, `Summa (so'm)`,
+   `Natija vaqti` → **Date/Time**, raqamli ustunlar (`Qayta aloqalar soni`, `Summa (so'm)`,
    `Uchrashuv belgilangan`, `Shartnoma`, `Sifatsiz`) → **Decimal / Whole number**. *Close & Apply*.
 
 ## 2. O'lchovlar (DAX)
@@ -19,7 +19,6 @@ Havola CSV jadval qaytaradi — oxirgi 365 kundagi barcha lidlar, har bir lid bi
 ```DAX
 Lidlar = COUNTROWS(feed)
 Aloqaga chiqilgan = COUNTROWS(FILTER(feed, NOT ISBLANK(feed[Birinchi aloqa])))
-O'rtacha javob (ish soati) = AVERAGE(feed[Javob vaqti (ish soati)])
 Qayta aloqalar = SUM(feed[Qayta aloqalar soni])
 Uchrashuv+ = SUM(feed[Uchrashuv belgilangan])
 Shartnomalar = SUM(feed[Shartnoma])
@@ -36,8 +35,8 @@ Konversiya % = DIVIDE([Shartnomalar], [Lidlar])
 | Bosqichlar voronkasi | Funnel | Category: `Bosqich`, Values: `Lidlar` |
 | Rad etish sabablari | Bar chart | Axis: `Rad etish sabablari` (bir nechta sabab `;` bilan — Power Query'da *Split Column → By Delimiter → Rows*), Values: `Lidlar` |
 | Loyiha turlari | Clustered bar | Axis: `Loyiha turi`, Values: `Lidlar`, `Shartnomalar` |
-| Asosiy ko'rsatkichlar | Card | `Lidlar`, `O'rtacha javob (ish soati)`, `Konversiya %` |
-| Operatorlar | Table | `Mas'ul`, `Lidlar`, `O'rtacha javob (ish soati)`, `Shartnomalar` |
+| Asosiy ko'rsatkichlar | Card | `Lidlar`, `Aloqaga chiqilgan`, `Konversiya %` |
+| Operatorlar | Table | `Mas'ul`, `Lidlar`, `Aloqaga chiqilgan`, `Shartnomalar` |
 | Davr filtri | Slicer | `Kelgan kun` (Between) |
 
 ## 4. Avtomatik yangilash

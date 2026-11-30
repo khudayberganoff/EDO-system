@@ -63,7 +63,6 @@ export function leadRows(leads: ReportLead[], cal: WorkCalendar) {
     "Bosqich": STAGE_UZ[l.stage] ?? l.stage,
     "Mas'ul": l.owner?.fullName ?? "",
     "Birinchi aloqa": fmt(l.respondedAt),
-    "Javob vaqti (ish soati)": l.respondedAt ? businessHoursBetween(l.createdAt, l.respondedAt, cal) : "",
     "Qayta aloqalar soni": followUps(l),
     "Qayta aloqa vaqti": fmt(l.callbackAt),
     "Uchrashuv vaqti": fmt(l.meetingAt),
