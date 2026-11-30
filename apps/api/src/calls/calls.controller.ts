@@ -1,4 +1,11 @@
-import { BadRequestException, Body, Controller, Delete, Get, Param, Patch, Post, Put, Query, Res } from "@nestjs/common";
+import { BadRequestException, Body, Controller, Delete, Get, Param, Patch, Post, Put, Query, Res, UploadedFile, UseInterceptors } from "@nestjs/common";
+import { FileInterceptor } from "@nestjs/platform-express";
+import { diskStorage } from "multer";
+import * as fs from "fs";
+import * as path from "path";
+import * as crypto from "crypto";
+import { AUDIO_TYPES } from "../telephony/telephony.service";
+import { LEAD_RECORDINGS_DIR } from "./calls.service";
 import { ApiBearerAuth, ApiOperation, ApiTags } from "@nestjs/swagger";
 import { CallsService } from "./calls.service";
 import { CreateCallLogDto, CreateLeadDto, DialSettingsDto, HolidayDto, ReportQueryDto, SetClientPhoneDto, SlaSettingsDto, UpdateLeadDto } from "./dto/calls.dto";
@@ -8,6 +15,44 @@ import { CurrentUser, AuthenticatedUser } from "../common/decorators/current-use
 @ApiTags("calls") @ApiBearerAuth() @Controller("calls")
 export class CallsController {
   constructor(private calls: CallsService) {}
+
+  // ---------- Lidga qo'lda biriktirilgan suhbat yozuvlari ----------
+
+  @Get("leads/:id/recordings") @ApiOperation({ summary: "Lidga biriktirilgan suhbat yozuvlari" })
+  leadRecordings(@Param("id") id: string, @CurrentUser() user: AuthenticatedUser) { return this.calls.leadRecordings(user, id); }
+
+  @Post("leads/:id/recordings") @ApiOperation({ summary: "Suhbat yozuvini biriktirish (multipart, maydon: file; mp3, m4a, wav, ogg...; 50 MB gacha)" })
+  @UseInterceptors(FileInterceptor("file", {
+    limits: { fileSize: 50 * 1024 * 1024 },
+    storage: diskStorage({
+      destination: (_req, _file, cb) => { fs.mkdirSync(LEAD_RECORDINGS_DIR, { recursive: true }); cb(null, LEAD_RECORDINGS_DIR); },
+      filename: (_req, file, cb) => cb(null, `${Date.now()}-${crypto.randomBytes(8).toString("hex")}${path.extname(file.originalname).toLowerCase()}`),
+    }),
+    fileFilter: (_req, file, cb) => {
+      if (AUDIO_TYPES[path.extname(file.originalname).toLowerCase()]) return cb(null, true);
+      cb(new BadRequestException("Audio formati qo'llab-quvvatlanmaydi (mp3, m4a, wav, ogg, opus, aac, flac, webm)."), false);
+    },
+  }))
+  addLeadRecording(@Param("id") id: string, @UploadedFile() file: Express.Multer.File | undefined, @CurrentUser() user: AuthenticatedUser) {
+    if (!file) throw new BadRequestException("Fayl tanlanmadi.");
+    return this.calls.addLeadRecording(user, id, file);
+  }
+
+  @Get("leads/:id/recordings/:rid/link") @ApiOperation({ summary: "Yozuvni tinglash uchun qisqa muddatli havola" })
+  leadRecordingLink(@Param("id") id: string, @Param("rid") rid: string, @CurrentUser() user: AuthenticatedUser) { return this.calls.leadRecordingLink(user, id, rid); }
+
+  @Delete("leads/:id/recordings/:rid") @ApiOperation({ summary: "Yozuvni o'chirish (qo'shgan xodim yoki administrator)" })
+  removeLeadRecording(@Param("id") id: string, @Param("rid") rid: string, @CurrentUser() user: AuthenticatedUser) { return this.calls.removeLeadRecording(user, id, rid); }
+
+  /** Imzolangan havola bo'yicha yozuv (Range qo'llab-quvvatlanadi - tinglashda oldinga o'tkazish ishlaydi) */
+  @Public() @Get("lead-recordings/:rid")
+  async playLeadRecording(@Param("rid") rid: string, @Query("exp") exp: string, @Query("sig") sig: string, @Query("download") download: string | undefined, @Res() res: any) {
+    const f = await this.calls.openLeadRecording(rid, exp, sig);
+    res.setHeader("Content-Type", f.mime);
+    res.setHeader("Cache-Control", "private, no-store");
+    res.setHeader("Content-Disposition", `${download ? "attachment" : "inline"}; filename*=UTF-8''${encodeURIComponent(f.name)}`);
+    res.sendFile(f.full);
+  }
 
   @Get("report.xlsx") @ApiOperation({ summary: "Lidlar hisoboti (Excel) davr bo'yicha" })
   async report(@Query() q: ReportQueryDto, @CurrentUser() user: AuthenticatedUser, @Res() res: any) {

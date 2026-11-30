@@ -93,6 +93,7 @@ model User {
   callLogs         CallLog[]         @relation("CallOperator")
   callLeads        CallLead[]        @relation("CallLeadOwner")
   leadStageLogs    CallLeadStageLog[] @relation("LeadStageLogUser")
+  leadRecordings   CallLeadRecording[] @relation("LeadRecordingUser")
   clientPhones     ClientPhone[]     @relation("ClientPhoneEditor")
   boardComments    BoardComment[]    @relation("BoardCommentAuthor")
   boards           Board[]           @relation("BoardOwner")
@@ -818,6 +819,7 @@ model CallLead {
   resolvedAt     DateTime?
   /// Bosqichlar tarixi: har bir o'tish vaqti va kim o'tkazgani
   stageLogs      CallLeadStageLog[]
+  recordings     CallLeadRecording[]
   /// Rad etish sabablari (tanlansa lid "Sifatsiz lead"ga o'tadi): COLLATERAL | MARKUP | ISLAMIC | TERM
   lossReasons    String[]     @default([])
   /// Muddat sababi uchun: mijoz so'ragan muddat (erkin matn, masalan "60 oy")
@@ -1006,6 +1008,23 @@ model CallLeadStageLog {
   /// Shu o'zgarishda belgilangan qayta aloqa vaqti (qayta aloqa tarixini ko'rsatish uchun)
   callbackAt DateTime?
   createdAt DateTime @default(now())
+
+  @@index([leadId, createdAt])
+}
+
+/// Lidga qo'lda biriktirilgan suhbat yozuvi (masalan mobil telefonda yozib olingan qo'ng'iroq). IP-telefoniya
+/// yozuvlaridan alohida - qo'ng'iroqlar statistikasiga kirmaydi. Fayl uploads/.private/lead-recordings da.
+model CallLeadRecording {
+  id           String   @id @default(cuid())
+  leadId       String
+  lead         CallLead @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  file         String
+  originalName String
+  mime         String
+  size         Int
+  userId       String?
+  user         User?    @relation("LeadRecordingUser", fields: [userId], references: [id], onDelete: SetNull)
+  createdAt    DateTime @default(now())
 
   @@index([leadId, createdAt])
 }

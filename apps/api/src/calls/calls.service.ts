@@ -3,12 +3,14 @@ import { PrismaService } from "../prisma/prisma.service";
 import { CrmService, type CrmContract } from "../crm/crm.service";
 import { SettingsService } from "../settings/settings.service";
 import { AuditLogService } from "../audit-log/audit-log.service";
-import { TelephonyService } from "../telephony/telephony.service";
+import { AUDIO_TYPES, TelephonyService } from "../telephony/telephony.service";
 import { normalizePhone } from "../telephony/telephony-parser";
 import { AuditAction } from "../common/enums";
 import { CreateCallLogDto, CreateLeadDto, SetClientPhoneDto, UpdateLeadDto, type LeadStage } from "./dto/calls.dto";
 
 import * as crypto from "crypto";
+import * as fs from "fs";
+import * as path from "path";
 import { buildCsv, buildSummary, buildWorkbook, periodRange } from "./calls-report";
 import { safeEqual } from "../common/secret-box";
 import { DEFAULT_SLA, RESOLVED_STAGES, UZ_FIXED_HOLIDAYS, businessHoursBetween, isWorkingTime, leadSla, makeCalendar, type SlaConfig, type WorkCalendar } from "./lead-sla";
@@ -16,6 +18,9 @@ import { DEFAULT_SLA, RESOLVED_STAGES, UZ_FIXED_HOLIDAYS, businessHoursBetween, 
 const SLA_KEY = "call_sla";
 const DIAL_KEY = "call_dial";
 const REPORT_TOKEN_KEY = "call_report_token";
+/** Lidga qo'lda biriktirilgan suhbat yozuvlari */
+export const LEAD_RECORDINGS_DIR = path.resolve(process.cwd(), "uploads", ".private", "lead-recordings");
+const REC_LINK_TTL = 15 * 60_000;
 /** Hisobot uchun lid maydonlari */
 const REPORT_SELECT = {
   id: true, createdAt: true, name: true, phone: true, source: true, stage: true, respondedAt: true, resolvedAt: true,
@@ -546,11 +551,78 @@ export class CallsService {
     return buildCsv(leads, cal);
   }
 
+  // ---------- Lidga qo'lda biriktirilgan suhbat yozuvlari ----------
+
+  async leadRecordings(actor: Actor, leadId: string) {
+    await this.assertAccess(actor.role, "view");
+    await this.findLead(actor, leadId);
+    return this.prisma.callLeadRecording.findMany({
+      where: { leadId }, orderBy: { createdAt: "desc" },
+      select: { id: true, originalName: true, mime: true, size: true, createdAt: true, userId: true, user: { select: { fullName: true } } },
+    });
+  }
+
+  async addLeadRecording(actor: Actor, leadId: string, file: Express.Multer.File) {
+    const drop = () => { try { fs.unlinkSync(file.path); } catch { /* */ } };
+    try {
+      await this.assertAccess(actor.role, "edit");
+      await this.findLead(actor, leadId);
+    } catch (e) { drop(); throw e; }
+    // Brauzer fayl nomini latin1 deb yuboradi - o'zbek/kirill nomlar buzilmasligi uchun
+    const original = Buffer.from(file.originalname, "latin1").toString("utf8").slice(0, 200);
+    const rec = await this.prisma.callLeadRecording.create({
+      data: { leadId, file: path.basename(file.path), originalName: original, mime: AUDIO_TYPES[path.extname(file.path).toLowerCase()] ?? file.mimetype, size: file.size, userId: actor.id },
+      select: { id: true, originalName: true, mime: true, size: true, createdAt: true, userId: true, user: { select: { fullName: true } } },
+    });
+    await this.auditLog.record({ userId: actor.id, action: AuditAction.CREATE, metadata: { kind: "callLeadRecording", leadId, recordingId: rec.id } });
+    return rec;
+  }
+
+  /** O'chirish: yuklagan xodim yoki administrator */
+  async removeLeadRecording(actor: Actor, leadId: string, id: string) {
+    await this.assertAccess(actor.role, "edit");
+    await this.findLead(actor, leadId);
+    const rec = await this.prisma.callLeadRecording.findFirst({ where: { id, leadId } });
+    if (!rec) throw new NotFoundException("Yozuv topilmadi.");
+    if (actor.role !== "ADMIN" && rec.userId !== actor.id) throw new ForbiddenException("Yozuvni faqat uni qo'shgan xodim yoki administrator o'chira oladi.");
+    await this.prisma.callLeadRecording.delete({ where: { id } });
+    try { fs.unlinkSync(path.join(LEAD_RECORDINGS_DIR, path.basename(rec.file))); } catch { /* fayl allaqachon yo'q */ }
+    await this.auditLog.record({ userId: actor.id, action: AuditAction.DELETE, metadata: { kind: "callLeadRecording", leadId, recordingId: id } });
+    return { deleted: true };
+  }
+
+  private recSign(id: string, exp: number) {
+    return crypto.createHmac("sha256", `${process.env.JWT_SECRET ?? "change_me_in_production"}:lead-recording`).update(`${id}.${exp}`).digest("hex");
+  }
+
+  /** Tinglash uchun qisqa muddatli imzolangan havola (brauzer <audio> sarlavha yubora olmaydi). `/api` ga nisbatan. */
+  async leadRecordingLink(actor: Actor, leadId: string, id: string) {
+    await this.assertAccess(actor.role, "view");
+    await this.findLead(actor, leadId);
+    const rec = await this.prisma.callLeadRecording.findFirst({ where: { id, leadId }, select: { id: true } });
+    if (!rec) throw new NotFoundException("Yozuv topilmadi.");
+    const exp = Date.now() + REC_LINK_TTL;
+    return { url: `/calls/lead-recordings/${id}?exp=${exp}&sig=${this.recSign(id, exp)}` };
+  }
+
+  async openLeadRecording(id: string, exp: string, sig: string) {
+    const expNum = Number(exp);
+    const good = !!sig && /^[0-9a-f]{64}$/.test(sig) && crypto.timingSafeEqual(Buffer.from(sig, "hex"), Buffer.from(this.recSign(id, expNum), "hex"));
+    if (!good || !(expNum > Date.now())) throw new ForbiddenException("Havola eskirgan. Sahifani yangilab qayta urinib ko'ring.");
+    const rec = await this.prisma.callLeadRecording.findUnique({ where: { id } });
+    if (!rec) throw new NotFoundException("Yozuv topilmadi.");
+    const full = path.join(LEAD_RECORDINGS_DIR, path.basename(rec.file));
+    if (!fs.existsSync(full)) throw new NotFoundException("Yozuv fayli topilmadi.");
+    return { full, mime: rec.mime, name: rec.originalName };
+  }
+
   async removeLead(actor: Actor, id: string) {
     await this.assertAccess(actor.role, "edit");
     this.assertAdmin(actor, "o'chirishni");
     await this.findLead(actor, id);
+    const recs = await this.prisma.callLeadRecording.findMany({ where: { leadId: id }, select: { file: true } });
     await this.prisma.callLead.delete({ where: { id } });
+    for (const r of recs) { try { fs.unlinkSync(path.join(LEAD_RECORDINGS_DIR, path.basename(r.file))); } catch { /* */ } }
     await this.auditLog.record({ userId: actor.id, action: AuditAction.DELETE, metadata: { kind: "callLead", leadId: id } });
     return { deleted: true };
   }

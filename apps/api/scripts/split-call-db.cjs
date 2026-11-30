@@ -85,6 +85,7 @@ async function migrate() {
   try {
     console.log("2) Ma'lumotlar o'qilmoqda (EDO bazasi)...");
     const stageLogs = await src.callLeadStageLog.findMany().catch(() => []); // eski bazada jadval bo'lmasligi mumkin
+    const leadRecs = await src.callLeadRecording.findMany().catch(() => []); // fayllar uploads/.private/lead-recordings da (alohida ko'chiriladi)
     const [orgs, leads, calls, logs, phones, conns, pages, forms, events, perms, settings] = await Promise.all([
       src.organization.findMany(),
       src.callLead.findMany(),
@@ -118,6 +119,7 @@ async function migrate() {
     await copy("Lidlar", leads, (d) => dst.callLead.createMany({ data: d, skipDuplicates: true }));
     await copy("Bayram kunlari", await src.holiday.findMany(), (d) => dst.holiday.createMany({ data: d, skipDuplicates: true }));
     await copy("Lid bosqichlari tarixi", stageLogs.map((s) => (s.userId && !userIds.has(s.userId) ? { ...s, userId: null } : s)), (d) => dst.callLeadStageLog.createMany({ data: d, skipDuplicates: true }));
+    await copy("Lid suhbat yozuvlari", leadRecs.map((s) => (s.userId && !userIds.has(s.userId) ? { ...s, userId: null } : s)), (d) => dst.callLeadRecording.createMany({ data: d, skipDuplicates: true }));
     await copy("Qo'ng'iroqlar (ATS)", jsonSafe(calls, ["raw"]), (d) => dst.phoneCall.createMany({ data: d, skipDuplicates: true }));
     await copy("CRM qo'ng'iroq natijalari", logs, (d) => dst.callLog.createMany({ data: d, skipDuplicates: true }));
     await copy("Mijoz telefonlari (qo'lda)", phones, (d) => dst.clientPhone.createMany({ data: d, skipDuplicates: true }));

@@ -276,3 +276,17 @@ export interface ReportSummary {
   days: ({ day: string } & ReportCounts)[];
 }
 export const fetchReportSummary = async (from: string, to: string) => (await apiClient.get<ReportSummary>("/calls/report/summary", { params: { from, to } })).data;
+
+/** Lidga qo'lda biriktirilgan suhbat yozuvi (masalan mobil telefonda yozib olingan) */
+export interface LeadRecording { id: string; originalName: string; mime: string; size: number; createdAt: string; userId: string | null; user: { fullName: string } | null }
+export const fetchLeadRecordings = async (leadId: string) => (await apiClient.get<LeadRecording[]>(`/calls/leads/${leadId}/recordings`)).data;
+export async function uploadLeadRecording(leadId: string, file: File) {
+  const fd = new FormData();
+  fd.append("file", file);
+  return (await apiClient.post<LeadRecording>(`/calls/leads/${leadId}/recordings`, fd, { headers: { "Content-Type": "multipart/form-data" } })).data;
+}
+export const deleteLeadRecording = async (leadId: string, id: string) => (await apiClient.delete(`/calls/leads/${leadId}/recordings/${id}`)).data;
+export async function fetchLeadRecordingLink(leadId: string, id: string) {
+  const { data } = await apiClient.get<{ url: string }>(`/calls/leads/${leadId}/recordings/${id}/link`);
+  return `${apiClient.defaults.baseURL ?? ""}${data.url}`;
+}
