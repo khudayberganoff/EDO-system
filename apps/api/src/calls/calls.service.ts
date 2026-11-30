@@ -497,7 +497,7 @@ export class CallsService {
 
   // ---------- Hisobot (Excel) va Power BI ----------
 
-  /** Davr bo'yicha lidlar hisoboti (Excel). Operatorlar uchun emas. */
+  /** Davr bo'yicha lidlar hisoboti (Excel) - Call-markaz bo'limini ko'ra oladigan har kim uchun. */
   async report(actor: Actor, from: string, to: string): Promise<Buffer> {
     const { leads, cal } = await this.reportData(actor, from, to);
     return buildWorkbook(leads, cal, from, to);
@@ -511,7 +511,6 @@ export class CallsService {
 
   private async reportData(actor: Actor, from: string, to: string) {
     await this.assertAccess(actor.role, "view");
-    if (actor.role === "OPERATOR") throw new ForbiddenException("Hisobot rahbariyat va administrator uchun.");
     const { start, end } = periodRange(from, to);
     if (isNaN(start.getTime()) || isNaN(end.getTime()) || end <= start) throw new BadRequestException("Davr noto'g'ri.");
     if (end.getTime() - start.getTime() > 400 * 86_400_000) throw new BadRequestException("Davr 1 yildan oshmasin.");

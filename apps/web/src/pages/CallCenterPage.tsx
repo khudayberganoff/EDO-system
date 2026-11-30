@@ -33,8 +33,7 @@ export function CallCenterPage() {
         </div>
         <p className="mt-1 text-sm text-slate-500">{t("calls.subtitle")}</p>
         <div className="mt-4 flex gap-1 border-b border-slate-200">
-          {/* Hisobotlar - operatorlardan tashqari */}
-          {TABS.filter((x) => x.key !== "reports" || user?.role !== "OPERATOR").map((x) => (
+          {TABS.map((x) => (
             <button key={x.key} onClick={() => setTab(x.key)} className={clsx("-mb-px border-b-2 px-4 py-2.5 text-sm font-medium transition", tab === x.key ? "border-brand-700 text-brand-800" : "border-transparent text-slate-500 hover:text-slate-800")}>{t(x.label)}</button>
           ))}
         </div>
