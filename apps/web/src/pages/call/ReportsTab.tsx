@@ -38,7 +38,6 @@ export function ReportsTab() {
     setBusy(true); setError(null);
     try { await downloadLeadsReport(from, to); } catch { setError(t("report.failed")); } finally { setBusy(false); }
   };
-  const hours = (v: number | null) => (v === null ? "—" : t("calls.sla.h", { h: v }));
   const T = data?.totals;
 
   return (
@@ -65,10 +64,9 @@ export function ReportsTab() {
       ) : (
         <>
           {/* Asosiy ko'rsatkichlar */}
-          <div className="grid grid-cols-2 gap-3 md:grid-cols-4 xl:grid-cols-7">
+          <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
             <Kpi label={t("report.k.leads")} value={T.n} />
             <Kpi label={t("report.k.contacted")} value={T.contacted} sub={`${pct(T.contacted, T.n)}%`} />
-            <Kpi label={t("report.k.firstResponse")} value={hours(T.avgResponse)} small />
             <Kpi label={t("report.k.followUps")} value={T.followTotal} sub={t("report.k.followLeads", { n: T.followLeads })} />
             <Kpi label={t("report.k.meetings")} value={T.meetings} sub={`${pct(T.meetings, T.n)}%`} />
             <Kpi label={t("report.k.contracts")} value={T.contracts} sub={`${pct(T.contracts, T.n)}%`} tone="good" />
@@ -86,8 +84,8 @@ export function ReportsTab() {
             </Card>
           </div>
 
-          <Card title={t("report.bySource")}><CountsTable rows={data.sources} first={t("report.source")} hours={hours} /></Card>
-          <Card title={t("report.byOperator")}><CountsTable rows={data.operators.map((o) => ({ ...o, key: o.key || t("report.unassigned") }))} first={t("report.operator")} hours={hours} /></Card>
+          <Card title={t("report.bySource")}><CountsTable rows={data.sources} first={t("report.source")} /></Card>
+          <Card title={t("report.byOperator")}><CountsTable rows={data.operators.map((o) => ({ ...o, key: o.key || t("report.unassigned") }))} first={t("report.operator")} /></Card>
 
           <Card title={t("report.byCategory")}>
             <Bars rows={data.categories.map((c) => ({ label: t(`calls.project.cat.${c.category}` as TranslationKey), n: c.n, extra: c.contracts ? t("report.contractsN", { n: c.contracts }) : "" }))} total={T.n} color={() => "bg-brand-600"} />
@@ -182,15 +180,15 @@ function DayChart({ days }: { days: ({ day: string } & ReportCounts)[] }) {
   );
 }
 
-function CountsTable({ rows, first, hours }: { rows: ({ key: string } & ReportCounts)[]; first: string; hours: (v: number | null) => string }) {
+function CountsTable({ rows, first }: { rows: ({ key: string } & ReportCounts)[]; first: string }) {
   const { t } = useLanguage();
   if (!rows.length) return <p className="text-sm text-slate-400">—</p>;
   return (
     <div className="overflow-x-auto">
-      <table className="w-full min-w-[640px] text-sm">
+      <table className="w-full min-w-[560px] text-sm">
         <thead><tr className="border-b border-slate-200 text-left text-xs text-slate-500">
           <th className="py-2 pr-3 font-medium">{first}</th>
-          {(["report.k.leads", "report.k.contacted", "report.k.firstResponse", "report.k.meetings", "report.k.contracts", "report.k.unqualified"] as TranslationKey[]).map((k) => <th key={k} className="px-2 py-2 text-right font-medium">{t(k)}</th>)}
+          {(["report.k.leads", "report.k.contacted", "report.k.meetings", "report.k.contracts", "report.k.unqualified"] as TranslationKey[]).map((k) => <th key={k} className="px-2 py-2 text-right font-medium">{t(k)}</th>)}
         </tr></thead>
         <tbody className="divide-y divide-slate-100">
           {rows.map((r) => (
@@ -198,7 +196,6 @@ function CountsTable({ rows, first, hours }: { rows: ({ key: string } & ReportCo
               <td className="py-2 pr-3 text-slate-800">{r.key}</td>
               <td className="px-2 py-2 text-right tabular-nums font-semibold">{r.n}</td>
               <td className="px-2 py-2 text-right tabular-nums">{r.contacted} <span className="text-slate-400">({pct(r.contacted, r.n)}%)</span></td>
-              <td className="px-2 py-2 text-right tabular-nums">{hours(r.avgResponse)}</td>
               <td className="px-2 py-2 text-right tabular-nums">{r.meetings}</td>
               <td className="px-2 py-2 text-right tabular-nums text-emerald-700">{r.contracts} <span className="text-slate-400">({pct(r.contracts, r.n)}%)</span></td>
               <td className="px-2 py-2 text-right tabular-nums text-rose-600">{r.unqualified}</td>

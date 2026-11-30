@@ -140,7 +140,6 @@ export function buildWorkbook(leads: ReportLead[], cal: WorkCalendar, from: stri
     ["Kelgan lidlar", T.n, ""],
     ["Aloqaga chiqilgan", T.contacted, pct(T.contacted, T.n)],
     ["Javob berilmagan", T.n - T.contacted, pct(T.n - T.contacted, T.n)],
-    ["O'rtacha birinchi javob (ish soati)", dash(T.avgResponse), ""],
     ["Qayta aloqa belgilangan lidlar", T.followLeads, pct(T.followLeads, T.n)],
     ["Jami qayta aloqalar", T.followTotal, ""],
     ["Uchrashuv belgilangan (va keyingi bosqichlar)", T.meetings, pct(T.meetings, T.n)],
@@ -151,10 +150,10 @@ export function buildWorkbook(leads: ReportLead[], cal: WorkCalendar, from: stri
     ...s.stages.map((x) => [STAGE_UZ[x.stage], x.n, pct(x.n, T.n)]),
   ];
   const days: (string | number)[][] = [["Kun", "Lidlar", "Aloqaga chiqilgan", "Uchrashuv+", "Shartnoma", "Sifatsiz"], ...s.days.map((d) => [d.day, d.n, d.contacted, d.meetings, d.contracts, d.unqualified])];
-  const sources: (string | number)[][] = [["Manba", "Lidlar", "Aloqaga chiqilgan", "O'rtacha javob (ish soati)", "Uchrashuv+", "Shartnoma", "Sifatsiz", "Konversiya (shartnoma)"],
-    ...s.sources.map((x) => [x.key, x.n, x.contacted, dash(x.avgResponse), x.meetings, x.contracts, x.unqualified, pct(x.contracts, x.n)])];
-  const operators: (string | number)[][] = [["Mas'ul", "Lidlar", "Aloqaga chiqilgan", "O'rtacha javob (ish soati)", "Uchrashuv+", "Shartnoma", "Sifatsiz"],
-    ...s.operators.map((x) => [x.key || "Biriktirilmagan", x.n, x.contacted, dash(x.avgResponse), x.meetings, x.contracts, x.unqualified])];
+  const sources: (string | number)[][] = [["Manba", "Lidlar", "Aloqaga chiqilgan", "Uchrashuv+", "Shartnoma", "Sifatsiz", "Konversiya (shartnoma)"],
+    ...s.sources.map((x) => [x.key, x.n, x.contacted, x.meetings, x.contracts, x.unqualified, pct(x.contracts, x.n)])];
+  const operators: (string | number)[][] = [["Mas'ul", "Lidlar", "Aloqaga chiqilgan", "Uchrashuv+", "Shartnoma", "Sifatsiz"],
+    ...s.operators.map((x) => [x.key || "Biriktirilmagan", x.n, x.contacted, x.meetings, x.contracts, x.unqualified])];
   const loss: (string | number)[][] = [["Rad etish sababi", "Lidlar", "Sifatsizlar ichida ulush"], ...s.loss.map((x) => [x.reason === "NONE" ? "Sabab ko'rsatilmagan" : LOSS_UZ[x.reason], x.n, pct(x.n, T.unqualified)])];
   const cats: (string | number)[][] = [["Loyiha turi", "Lidlar", "Shartnoma", "O'rtacha summa (so'm)"], ...s.categories.map((x) => [CATEGORY_UZ[x.category], x.n, x.contracts, dash(x.avgAmount)])];
 
@@ -164,8 +163,8 @@ export function buildWorkbook(leads: ReportLead[], cal: WorkCalendar, from: stri
   const lw = rows.length ? Object.keys(rows[0]).map((k) => Math.min(40, Math.max(k.length + 2, 12))) : [20];
   add("Lidlar", rows.length ? XLSX.utils.json_to_sheet(rows) : XLSX.utils.aoa_to_sheet([["Bu davrda lid yo'q"]]), lw);
   add("Kunlar", XLSX.utils.aoa_to_sheet(days), [12, 10, 18, 12, 12, 10]);
-  add("Manbalar", XLSX.utils.aoa_to_sheet(sources), [20, 10, 18, 24, 12, 12, 10, 22]);
-  add("Operatorlar", XLSX.utils.aoa_to_sheet(operators), [28, 10, 18, 24, 12, 12, 10]);
+  add("Manbalar", XLSX.utils.aoa_to_sheet(sources), [20, 10, 18, 12, 12, 10, 22]);
+  add("Operatorlar", XLSX.utils.aoa_to_sheet(operators), [28, 10, 18, 12, 12, 10]);
   add("Rad etish sabablari", XLSX.utils.aoa_to_sheet(loss), [30, 10, 24]);
   add("Loyiha turlari", XLSX.utils.aoa_to_sheet(cats), [24, 10, 12, 22]);
   return XLSX.write(wb, { type: "buffer", bookType: "xlsx" }) as Buffer;
