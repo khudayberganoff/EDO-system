@@ -1,8 +1,9 @@
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, Pause, Briefcase, CalendarClock, Clock, Facebook, FileSpreadsheet, Repeat, History, Instagram, LayoutList, Phone, PhoneIncoming, PhoneMissed, PhoneOutgoing, Plus, Rows3, Trash2, X } from "lucide-react";
+import { AlertTriangle, Pause, Briefcase, CalendarClock, Clock, Download, Facebook, FileSpreadsheet, Loader2, Mic, Play, Repeat, Upload, History, Instagram, LayoutList, Phone, PhoneIncoming, PhoneMissed, PhoneOutgoing, Plus, Rows3, Trash2, X } from "lucide-react";
 import clsx from "clsx";
-import { LOSS_REASONS, PROJECT_CATEGORIES, createLead, deleteLead, downloadLeadsReport, fetchLeadHistory, fetchLeads, fetchSlaSettings, fetchPhoneCalls, followUps, updateLead, type Lead, type LeadInput, type LeadStage, type LossReason, type ProjectCategory } from "../../api/calls";
+import { useAuth } from "../../context/AuthContext";
+import { LOSS_REASONS, PROJECT_CATEGORIES, createLead, deleteLead, deleteLeadRecording, downloadLeadsReport, fetchLeadRecordingLink, fetchLeadRecordings, uploadLeadRecording, type LeadRecording, fetchLeadHistory, fetchLeads, fetchSlaSettings, fetchPhoneCalls, followUps, updateLead, type Lead, type LeadInput, type LeadStage, type LossReason, type ProjectCategory } from "../../api/calls";
 import { CALL_STATUS, RecordingPlayer, fmtDur } from "./PhoneCallsTab";
 import { LEAD_STAGES, TONE_CLASSES, stageTitleKey } from "../../utils/leadStages";
 import { useLanguage } from "../../i18n/LanguageContext";
@@ -399,6 +400,8 @@ function LeadModal({ lead, canEdit, isAdmin, onClose, onSaved }: { lead: Lead | 
           )}
           {lead && <LeadHistory leadId={lead.id} />}
           {lead && <LeadCalls leadId={lead.id} />}
+          {/* Eng pastda: suhbat yozuvini qo'lda biriktirish (ixtiyoriy) */}
+          {lead && <LeadRecordings leadId={lead.id} canEdit={canEdit} isAdmin={isAdmin} />}
         </div>
         {error && <p className="mt-3 text-xs text-rose-600">{error}</p>}
         {canEdit && (
@@ -807,6 +810,98 @@ function ReportModal({ onClose }: { onClose: () => void }) {
             <FileSpreadsheet size={15} /> {busy ? t("report.preparing") : t("report.download")}
           </button>
         </div>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Lidga qo'lda biriktirilgan suhbat yozuvlari (ixtiyoriy): masalan mobil telefonda yozib olingan qo'ng'iroq.
+ * Fayl tanlanganda darhol yuklanadi; tinglash, yuklab olish, o'chirish (qo'shgan xodim yoki administrator).
+ */
+function LeadRecordings({ leadId, canEdit, isAdmin }: { leadId: string; canEdit: boolean; isAdmin: boolean }) {
+  const { t } = useLanguage();
+  const fmtDT = useFmtDT();
+  const qc = useQueryClient();
+  const { user } = useAuth();
+  const key = ["calls", "lead-recordings", leadId];
+  const { data = [] } = useQuery({ queryKey: key, queryFn: () => fetchLeadRecordings(leadId) });
+  const [error, setError] = useState<string | null>(null);
+  const upload = useMutation({
+    mutationFn: (f: File) => uploadLeadRecording(leadId, f),
+    onSuccess: () => { setError(null); qc.invalidateQueries({ queryKey: key }); },
+    onError: (e: any) => setError(errText(e) ?? t("calls.rec.uploadFailed")),
+  });
+  const remove = useMutation({
+    mutationFn: (id: string) => deleteLeadRecording(leadId, id),
+    onSuccess: () => qc.invalidateQueries({ queryKey: key }),
+    onError: (e: any) => setError(errText(e) ?? t("calls.saveFailed")),
+  });
+  const onPick = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const f = e.target.files?.[0];
+    e.target.value = "";
+    if (!f) return;
+    if (f.size > 50 * 1024 * 1024) { setError(t("calls.rec.tooBig")); return; }
+    upload.mutate(f);
+  };
+
+  return (
+    <div className="rounded-lg border border-dashed border-slate-300 p-3">
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-slate-400"><Mic size={12} /> {t("calls.rec.title")}</div>
+        {canEdit && (
+          <label className={clsx("flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50", upload.isPending && "pointer-events-none opacity-60")}>
+            {upload.isPending ? <Loader2 size={13} className="animate-spin" /> : <Upload size={13} className="text-brand-700" />}
+            {upload.isPending ? t("calls.rec.uploading") : t("calls.rec.add")}
+            <input id={`rec-file-${leadId}`} type="file" accept="audio/*,.mp3,.m4a,.wav,.ogg,.opus,.aac,.flac,.webm" className="hidden" onChange={onPick} />
+          </label>
+        )}
+      </div>
+      {error && <p className="mb-2 text-xs text-rose-600">{error}</p>}
+      {data.length === 0 ? (
+        <p className="text-xs text-slate-400">{t("calls.rec.empty")}</p>
+      ) : (
+        <div className="space-y-1.5">
+          {data.map((r) => (
+            <LeadRecordingRow
+              key={r.id} leadId={leadId} rec={r} sub={`${fmtDT(r.createdAt)} · ${r.user?.fullName ?? "—"} · ${r.size < 1048576 ? `${Math.max(1, Math.round(r.size / 1024))} KB` : `${(r.size / 1048576).toFixed(1)} MB`}`}
+              canDelete={canEdit && (isAdmin || r.userId === user?.id)}
+              onDelete={() => window.confirm(t("calls.rec.deleteConfirm")) && remove.mutate(r.id)}
+            />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function LeadRecordingRow({ leadId, rec, sub, canDelete, onDelete }: { leadId: string; rec: LeadRecording; sub: string; canDelete: boolean; onDelete: () => void }) {
+  const { t } = useLanguage();
+  const [src, setSrc] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const load = async () => {
+    setBusy(true); setFailed(false);
+    try { setSrc(await fetchLeadRecordingLink(leadId, rec.id)); } catch { setFailed(true); } finally { setBusy(false); }
+  };
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-slate-50 px-3 py-1.5 text-xs">
+      <div className="min-w-0">
+        <div className="truncate font-medium text-slate-700" title={rec.originalName}>{rec.originalName}</div>
+        <div className="text-[11px] text-slate-400">{sub}</div>
+      </div>
+      <div className="flex items-center gap-2">
+        {src ? (
+          <>
+            <audio controls autoPlay preload="metadata" src={src} className="h-8 w-52" onError={() => { setSrc(null); setFailed(true); }} />
+            <a href={`${src}&download=1`} target="_blank" rel="noreferrer" title={t("calls.rec.download")} className="text-slate-400 hover:text-slate-700"><Download size={15} /></a>
+          </>
+        ) : (
+          <button onClick={load} disabled={busy} className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-60">
+            {busy ? <Loader2 size={13} className="animate-spin" /> : <Play size={13} className="text-emerald-600" />} {failed ? t("calls.rec.retry") : t("calls.rec.listen")}
+          </button>
+        )}
+        {canDelete && <button onClick={onDelete} title={t("calls.rec.delete")} className="rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"><Trash2 size={14} /></button>}
       </div>
     </div>
   );
