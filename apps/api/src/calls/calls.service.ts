@@ -9,7 +9,7 @@ import { AuditAction } from "../common/enums";
 import { CreateCallLogDto, CreateLeadDto, SetClientPhoneDto, UpdateLeadDto, type LeadStage } from "./dto/calls.dto";
 
 import * as crypto from "crypto";
-import { buildCsv, buildWorkbook, periodRange } from "./calls-report";
+import { buildCsv, buildSummary, buildWorkbook, periodRange } from "./calls-report";
 import { safeEqual } from "../common/secret-box";
 import { DEFAULT_SLA, RESOLVED_STAGES, UZ_FIXED_HOLIDAYS, businessHoursBetween, isWorkingTime, leadSla, makeCalendar, type SlaConfig, type WorkCalendar } from "./lead-sla";
 
@@ -499,6 +499,17 @@ export class CallsService {
 
   /** Davr bo'yicha lidlar hisoboti (Excel). Operatorlar uchun emas. */
   async report(actor: Actor, from: string, to: string): Promise<Buffer> {
+    const { leads, cal } = await this.reportData(actor, from, to);
+    return buildWorkbook(leads, cal, from, to);
+  }
+
+  /** Davr xulosasi (Call-markaz -> Hisobotlar bo'limidagi ko'rsatkichlar va diagrammalar uchun) */
+  async reportSummary(actor: Actor, from: string, to: string) {
+    const { leads, cal } = await this.reportData(actor, from, to);
+    return buildSummary(leads, cal, from, to);
+  }
+
+  private async reportData(actor: Actor, from: string, to: string) {
     await this.assertAccess(actor.role, "view");
     if (actor.role === "OPERATOR") throw new ForbiddenException("Hisobot rahbariyat va administrator uchun.");
     const { start, end } = periodRange(from, to);
@@ -507,7 +518,7 @@ export class CallsService {
     const { orgIds } = await this.scope(actor);
     const leads = await this.prisma.callLead.findMany({ where: { organizationId: { in: orgIds }, createdAt: { gte: start, lt: end } }, orderBy: { createdAt: "asc" }, select: REPORT_SELECT });
     const { cal } = await this.slaCalendar();
-    return buildWorkbook(leads, cal, from, to);
+    return { leads, cal };
   }
 
   /** Power BI havolasi tokeni (administrator): bo'lmasa yaratiladi */

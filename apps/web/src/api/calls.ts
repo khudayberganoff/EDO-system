@@ -261,3 +261,17 @@ export async function downloadLeadsReport(from: string, to: string) {
 }
 export const fetchReportFeedToken = async () => (await apiClient.get<{ token: string }>("/calls/report/feed-token")).data;
 export const regenerateReportFeedToken = async () => (await apiClient.post<{ token: string }>("/calls/report/feed-token")).data;
+
+/** Davr xulosasi (Call-markaz -> Hisobotlar) */
+export interface ReportCounts { n: number; contacted: number; avgResponse: number | null; meetings: number; contracts: number; unqualified: number }
+export interface ReportSummary {
+  from: string; to: string;
+  totals: ReportCounts & { followLeads: number; followTotal: number };
+  stages: { stage: LeadStage; n: number }[];
+  sources: ({ key: string } & ReportCounts)[];
+  operators: ({ key: string } & ReportCounts)[];
+  loss: { reason: LossReason | "NONE"; n: number }[];
+  categories: { category: ProjectCategory; n: number; contracts: number; avgAmount: number | null }[];
+  days: ({ day: string } & ReportCounts)[];
+}
+export const fetchReportSummary = async (from: string, to: string) => (await apiClient.get<ReportSummary>("/calls/report/summary", { params: { from, to } })).data;
