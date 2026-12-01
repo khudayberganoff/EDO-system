@@ -10,7 +10,7 @@
 |---|---|
 | Qo'ng'iroqlar ro'yxati (kiruvchi / chiquvchi / javobsiz) | Skript har daqiqada FreePBX CDR bazasidan yangi qo'ng'iroqlarni o'qib, Call-markazga yuboradi |
 | Suhbat yozuvlari ("Tinglash") | FreePBX yozgan fayl mp3 ga siqilib, qo'ng'iroqqa biriktiriladi (FreePBX'dagi fayl o'chirilmaydi) |
-| Javobsiz kiruvchi qo'ng'iroqdan "Yangi lead" | Avtomatik (Integratsiyalar → IP-telefoniya'da yoqilgan bo'lsa) |
+| Yangi raqamdan kelgan kiruvchi qo'ng'iroqdan "Yangi lead" | Avtomatik (Integratsiyalar → IP-telefoniya'da yoqilgan bo'lsa); raqam lidlarda, avvalgi qo'ng'iroqlarda yoki mijozlarda bo'lsa - yaratilmaydi |
 | Qo'ng'iroq qaysi operatorga tushgani | FreePBX ichki raqami (100, 101...) xodim kartochkasidagi "Ichki raqam" bilan solishtiriladi |
 | Tizimdan raqam terish | MicroSIP FreePBX ichki raqamiga ulangan bo'lsa — raqamni bosish kifoya (Sozlamalar → Integratsiyalar → "Raqam terish (MicroSIP)") |
 

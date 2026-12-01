@@ -147,8 +147,9 @@ export class TelephonyService implements OnModuleInit, OnModuleDestroy {
       const leads = await this.prisma.callLead.findMany({ where: { phone: { not: null } }, select: { id: true, phone: true } });
       leadId = leads.find((l) => samePhone(l.phone, p.phone))?.id ?? null;
     }
-    // Lid faqat javob berilmagan (o'tkazib yuborilgan yoki band) KIRUVCHI qo'ng'iroqdan yaratiladi; javob berilgan va chiquvchilar lid bo'lmaydi
-    if (!leadId && p.direction === "IN" && (p.status === "MISSED" || p.status === "BUSY") && cfg.autoLead) {
+    // Lid faqat YANGI raqamdan kelgan KIRUVCHI qo'ng'iroqdan yaratiladi (javob berilgan yoki berilmaganidan qat'i nazar).
+    // Raqam tizimda bo'lsa - lidlarda, avvalgi qo'ng'iroqlarda yoki mijozlar raqamlarida - lid yaratilmaydi.
+    if (!leadId && !existing && p.direction === "IN" && cfg.autoLead && !(await this.knownNumber(p.phone, p.externalId))) {
       const lead = await this.prisma.callLead.create({
         data: {
           organizationId: orgId,
@@ -201,15 +202,20 @@ export class TelephonyService implements OnModuleInit, OnModuleDestroy {
     }
     this.logger.log(`Qo'ng'iroq ${existing ? "yangilandi" : "saqlandi"}: ${p.direction} ${p.phone} ${p.status}`);
 
-    // Dastlabki hodisa "javobsiz" edi (lid yaratilgan), keyin javob berilgani ma'lum bo'ldi - bu avtomatik lid ortiqcha
-    if (existing && existing.status !== "ANSWERED" && saved.status === "ANSWERED" && existing.leadId) {
-      const lead = await this.prisma.callLead.findUnique({ where: { id: existing.leadId }, include: { _count: { select: { phoneCalls: true } } } });
-      if (lead && lead.source === "IP-telefoniya" && !lead.ownerId && lead.stage === "NEW" && lead.name === lead.phone && lead._count.phoneCalls <= 1) {
-        await this.prisma.callLead.delete({ where: { id: lead.id } });
-        return { ok: true, id: saved.id, leadId: null };
-      }
-    }
     return { ok: true, id: saved.id, leadId };
+  }
+
+  /**
+   * Raqam tizimga tanishmi: shu raqamdan (yoki shu raqamga) avval qo'ng'iroq bo'lganmi yoki u mijozlar (CRM) raqamlari
+   * ro'yxatida bormi. Lidlar alohida tekshiriladi (store). Oxirgi 9 raqam bo'yicha solishtiriladi.
+   */
+  private async knownNumber(phone: string, externalId: string): Promise<boolean> {
+    const tail = phone.replace(/\D/g, "").slice(-9);
+    if (tail.length < 7) return true; // ichki/qisqa raqam - lid emas
+    const prev = await this.prisma.phoneCall.findFirst({ where: { phone: { endsWith: tail }, externalId: { not: externalId } }, select: { id: true } });
+    if (prev) return true;
+    const clients = await this.prisma.clientPhone.findMany({ select: { phone: true } });
+    return clients.some((c) => samePhone(c.phone, phone));
   }
 
   // ---------- Qo'ng'iroq yozuvlari ----------
