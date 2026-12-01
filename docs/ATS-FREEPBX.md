@@ -41,6 +41,10 @@ Eng oddiy yo'l — yo'nalishlar bo'yicha: *Connectivity → Inbound Routes* va *
 - Kiruvchi yo'nalish (*Connectivity → Inbound Routes*) → **Call Recording = Force** (yoki "Yes").
 - **Apply Config** (yuqoridagi qizil tugma).
 
+Qo'ng'iroqlar **navbatga (Queue)** tushsa, navbatda ham yoqing: *Applications → Queues* → navbat (masalan `601`) →
+**Call Recording** (*Recording Options*) = **Force** → Submit → Apply Config. Navbat orqali javob bergan operator ham
+(`Local/101@from-queue-…`) to'g'ri aniqlanadi.
+
 Yozuvlar `/var/spool/asterisk/monitor/YYYY/MM/DD/` papkasiga tushadi. Mijozni suhbat yozib olinishi haqida ogohlantiring
 (kirish xabari) — bu qonuniy talab.
 
