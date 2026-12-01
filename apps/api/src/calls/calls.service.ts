@@ -13,6 +13,7 @@ import * as crypto from "crypto";
 import * as fs from "fs";
 import * as path from "path";
 import { buildCsv, buildSummary, buildWorkbook, periodRange } from "./calls-report";
+import { CallAiService } from "./call-ai.service";
 import { safeEqual } from "../common/secret-box";
 import { DEFAULT_SLA, RESOLVED_STAGES, UZ_FIXED_HOLIDAYS, businessHoursBetween, isWorkingTime, leadSla, makeCalendar, type SlaConfig, type WorkCalendar } from "./lead-sla";
 
@@ -78,6 +79,7 @@ export class CallsService {
     private settings: SettingsService,
     private auditLog: AuditLogService,
     private telephony: TelephonyService,
+    private callAi: CallAiService,
   ) {}
 
   /** Bo'lim ruxsati serverda ham tekshiriladi (interfeys yashirishi yetarli emas). */
@@ -560,7 +562,7 @@ export class CallsService {
     await this.findLead(actor, leadId);
     return this.prisma.callLeadRecording.findMany({
       where: { leadId }, orderBy: { createdAt: "desc" },
-      select: { id: true, originalName: true, mime: true, size: true, createdAt: true, userId: true, user: { select: { fullName: true } } },
+      select: { id: true, originalName: true, mime: true, size: true, createdAt: true, userId: true, user: { select: { fullName: true } }, analysis: { select: { status: true, score: true } } },
     });
   }
 
@@ -684,7 +686,7 @@ export class CallsService {
     const [items, today, staff] = await Promise.all([
       this.prisma.phoneCall.findMany({
         where, orderBy: { startedAt: "desc" }, take: Math.min(Math.max(params.limit ?? 200, 1), 500),
-        select: { id: true, direction: true, status: true, phone: true, ourNumber: true, extension: true, startedAt: true, durationSec: true, recordingUrl: true, recordingFile: true, lead: { select: { id: true, name: true } } },
+        select: { id: true, direction: true, status: true, phone: true, ourNumber: true, extension: true, startedAt: true, durationSec: true, recordingUrl: true, recordingFile: true, lead: { select: { id: true, name: true } }, analysis: { select: { status: true, score: true } } },
       }),
       this.prisma.phoneCall.groupBy({ by: ["direction", "status"], where: { organizationId: { in: orgIds }, startedAt: { gte: todayStart } }, _count: true }),
       // Ichki raqami biriktirilgan xodimlar - qo'ng'iroqqa kim javob bergani shu orqali aniqlanadi
@@ -711,6 +713,41 @@ export class CallsService {
     if (call.recordingFile) return { url: this.telephony.signedRecordingPath(id), external: false };
     if (call.recordingUrl) return { url: call.recordingUrl, external: true };
     throw new NotFoundException("Bu qo'ng'iroq uchun yozuv yo'q.");
+  }
+
+  // ---------- Suhbat tahlili (Claude AI) ----------
+
+  /** Qo'ng'iroq yoki qo'lda biriktirilgan yozuv tahlili (tashkilot doirasi tekshiriladi) */
+  async analysis(actor: Actor, target: { callId: string } | { leadId: string; recordingId: string }) {
+    await this.assertAccess(actor.role, "view");
+    return this.callAi.get(await this.analysisTarget(actor, target));
+  }
+
+  async reanalyze(actor: Actor, target: { callId: string } | { leadId: string; recordingId: string }) {
+    await this.assertAccess(actor.role, "edit");
+    return this.callAi.requeue(await this.analysisTarget(actor, target));
+  }
+
+  private async analysisTarget(actor: Actor, target: { callId: string } | { leadId: string; recordingId: string }) {
+    if ("callId" in target) {
+      const { orgIds } = await this.scope(actor);
+      const call = await this.prisma.phoneCall.findFirst({ where: { id: target.callId, organizationId: { in: orgIds } }, select: { id: true } });
+      if (!call) throw new NotFoundException("Qo'ng'iroq topilmadi.");
+      return { callId: call.id };
+    }
+    await this.findLead(actor, target.leadId);
+    const rec = await this.prisma.callLeadRecording.findFirst({ where: { id: target.recordingId, leadId: target.leadId }, select: { id: true } });
+    if (!rec) throw new NotFoundException("Yozuv topilmadi.");
+    return { recordingId: rec.id };
+  }
+
+  /** Hisobot: xodimlar bo'yicha suhbat sifati (o'rtacha baho) */
+  async aiQuality(actor: Actor, from: string, to: string) {
+    await this.assertAccess(actor.role, "view");
+    const { start, end } = periodRange(from, to);
+    if (isNaN(start.getTime()) || isNaN(end.getTime()) || end <= start) throw new BadRequestException("Davr noto'g'ri.");
+    const { orgIds } = await this.scope(actor);
+    return this.callAi.quality(orgIds, start, end);
   }
 
   // ---------- CRM mijozlari (majburiyati bor shartnomalar) ----------

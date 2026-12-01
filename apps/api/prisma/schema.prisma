@@ -94,6 +94,7 @@ model User {
   callLeads        CallLead[]        @relation("CallLeadOwner")
   leadStageLogs    CallLeadStageLog[] @relation("LeadStageLogUser")
   leadRecordings   CallLeadRecording[] @relation("LeadRecordingUser")
+  callAnalyses     CallAnalysis[]      @relation("CallAnalysisUser")
   clientPhones     ClientPhone[]     @relation("ClientPhoneEditor")
   boardComments    BoardComment[]    @relation("BoardCommentAuthor")
   boards           Board[]           @relation("BoardOwner")
@@ -884,6 +885,8 @@ model PhoneCall {
   recordingFile  String?
   recordingMime  String?
   recordingSize  Int?
+  /// Claude AI suhbat tahlili
+  analysis       CallAnalysis?
   leadId         String?
   lead           CallLead?    @relation(fields: [leadId], references: [id], onDelete: SetNull)
   /// ATS yuborgan asl ma'lumot (formatni tekshirish uchun)
@@ -1024,7 +1027,39 @@ model CallLeadRecording {
   size         Int
   userId       String?
   user         User?    @relation("LeadRecordingUser", fields: [userId], references: [id], onDelete: SetNull)
+  analysis     CallAnalysis?
   createdAt    DateTime @default(now())
 
   @@index([leadId, createdAt])
+}
+
+/// Suhbat yozuvining Claude AI tahlili: yozuv matnga o'giriladi (speech-to-text), so'ng Claude xodimning islom moliyasi
+/// mahsulotini tushuntirishdagi kuchli tomonlari, xato va kamchiliklarini baholaydi. Qo'ng'iroq (PhoneCall) yoki
+/// lidga qo'lda biriktirilgan yozuv (CallLeadRecording) uchun bittadan.
+model CallAnalysis {
+  id           String             @id @default(cuid())
+  callId       String?            @unique
+  call         PhoneCall?         @relation(fields: [callId], references: [id], onDelete: Cascade)
+  recordingId  String?            @unique
+  recording    CallLeadRecording? @relation(fields: [recordingId], references: [id], onDelete: Cascade)
+  /// Baholangan xodim (qo'ng'iroq: ichki raqam egasi; qo'lda yozuv: yuklagan xodim)
+  userId       String?
+  user         User?              @relation("CallAnalysisUser", fields: [userId], references: [id], onDelete: SetNull)
+  /// PENDING | PROCESSING | DONE | SKIPPED | FAILED
+  status       String             @default("PENDING")
+  error        String?
+  attempts     Int                @default(0)
+  transcript   String?            @db.Text
+  /// 0..100 (SKIPPED/FAILED da null)
+  score        Int?
+  result       Json?
+  model        String?
+  inputTokens  Int?
+  outputTokens Int?
+  analyzedAt   DateTime?
+  createdAt    DateTime           @default(now())
+  updatedAt    DateTime           @updatedAt
+
+  @@index([status, createdAt])
+  @@index([userId, analyzedAt])
 }

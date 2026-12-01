@@ -7,6 +7,7 @@ import { AuditLogModule } from "../audit-log/audit-log.module";
 import { TelephonyModule } from "../telephony/telephony.module";
 import { TelegramCoreModule } from "../telegram/telegram-core.module";
 import { LeadRemindersService } from "./lead-reminders.service";
+import { CallAiService } from "./call-ai.service";
 
-@Module({ imports: [CrmModule, SettingsModule, AuditLogModule, TelephonyModule, TelegramCoreModule], controllers: [CallsController], providers: [CallsService, LeadRemindersService] })
+@Module({ imports: [CrmModule, SettingsModule, AuditLogModule, TelephonyModule, TelegramCoreModule], controllers: [CallsController], providers: [CallsService, LeadRemindersService, CallAiService] })
 export class CallsModule {}
