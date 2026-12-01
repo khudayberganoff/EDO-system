@@ -71,8 +71,8 @@ while IFS=$'\037' read -r id calldate src dst did disp billsec recfile anschan f
     [ -n "$OUT_PREFIX" ] && [ "${callee#"$OUT_PREFIX"}" != "$callee" ] && [ ${#callee} -gt 9 ] && callee="${callee#"$OUT_PREFIX"}"
   else
     direction="in"; caller="$src_d"; callee="${did:-$dst}"
-    # Javob bergan operator: "PJSIP/101-0000002a" -> 101
-    ext=$(printf '%s' "$anschan" | sed -n 's#^[A-Za-z]*/\([0-9]\{2,5\}\)-.*#\1#p')
+    # Javob bergan operator: "PJSIP/101-0000002a" -> 101; navbat (Queue) orqali: "Local/101@from-queue-0000001;1" -> 101
+    ext=$(printf '%s' "$anschan" | sed -n 's#^[A-Za-z]*/\([0-9]\{2,5\}\)[-@].*#\1#p')
   fi
   # Ichki qo'ng'iroqlar (operatordan operatorga) va raqamsizlari yuborilmaydi
   if [ "$direction" = "in" ] && [ ${#caller} -lt 7 ]; then echo "$id" >> "$SENT"; continue; fi
