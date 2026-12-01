@@ -161,6 +161,8 @@ export interface PhoneCall {
   lead: { id: string; name: string } | null;
   /** Ichki raqam bo'yicha aniqlangan xodim (javob bergan / qo'ng'iroq qilgan operator) */
   operator?: { id: string; fullName: string; position: string | null } | null;
+  /** Claude AI suhbat tahlili holati */
+  analysis?: AnalysisBrief | null;
 }
 
 export async function fetchPhoneCalls(params: { direction?: string; status?: string; q?: string; leadId?: string }) {
@@ -278,7 +280,7 @@ export interface ReportSummary {
 export const fetchReportSummary = async (from: string, to: string) => (await apiClient.get<ReportSummary>("/calls/report/summary", { params: { from, to } })).data;
 
 /** Lidga qo'lda biriktirilgan suhbat yozuvi (masalan mobil telefonda yozib olingan) */
-export interface LeadRecording { id: string; originalName: string; mime: string; size: number; createdAt: string; userId: string | null; user: { fullName: string } | null }
+export interface LeadRecording { id: string; originalName: string; mime: string; size: number; createdAt: string; userId: string | null; user: { fullName: string } | null; analysis?: AnalysisBrief | null }
 export const fetchLeadRecordings = async (leadId: string) => (await apiClient.get<LeadRecording[]>(`/calls/leads/${leadId}/recordings`)).data;
 export async function uploadLeadRecording(leadId: string, file: File) {
   const fd = new FormData();
@@ -290,3 +292,73 @@ export async function fetchLeadRecordingLink(leadId: string, id: string) {
   const { data } = await apiClient.get<{ url: string }>(`/calls/leads/${leadId}/recordings/${id}/link`);
   return `${apiClient.defaults.baseURL ?? ""}${data.url}`;
 }
+
+// ---------- Suhbat tahlili (Claude AI) ----------
+
+export type AnalysisStatus = "PENDING" | "PROCESSING" | "DONE" | "SKIPPED" | "FAILED";
+export interface AnalysisBrief { status: AnalysisStatus; score: number | null }
+export type CriteriaKey = "greeting" | "needs" | "product" | "islamic" | "objections" | "closing";
+export interface AnalysisResult {
+  relevant: boolean;
+  summary: string;
+  score: number;
+  product: string;
+  clientNeed: string;
+  criteria: Record<CriteriaKey, number>;
+  strengths: { point: string; quote: string }[];
+  mistakes: { point: string; quote: string; severity: "high" | "medium" | "low"; fix: string }[];
+  compliance: { issue: string; quote: string; fix: string }[];
+  missed: string[];
+  objections: { objection: string; handled: boolean; comment: string }[];
+  nextStep: string;
+  recommendations: string[];
+}
+export interface CallAnalysis {
+  id: string;
+  status: AnalysisStatus;
+  error: string | null;
+  score: number | null;
+  result: AnalysisResult | null;
+  transcript: string | null;
+  model: string | null;
+  analyzedAt: string | null;
+  createdAt: string;
+  user: { id: string; fullName: string } | null;
+}
+/** Tahlil manbasi: IP-telefoniya qo'ng'iroqi yoki lidga qo'lda biriktirilgan yozuv */
+export type AnalysisTarget = { callId: string } | { leadId: string; recordingId: string };
+const analysisPath = (t: AnalysisTarget) => ("callId" in t ? `/calls/phone-calls/${t.callId}/analysis` : `/calls/leads/${t.leadId}/recordings/${t.recordingId}/analysis`);
+export const fetchAnalysis = async (t: AnalysisTarget) => (await apiClient.get<CallAnalysis | null>(analysisPath(t))).data;
+export const requestAnalysis = async (t: AnalysisTarget) => (await apiClient.post<{ id: string; status: AnalysisStatus }>(analysisPath(t))).data;
+
+export interface CallAiConfig {
+  enabled: boolean;
+  model: string;
+  models: string[];
+  sttProvider: "elevenlabs" | "openai";
+  sttBaseUrl: string;
+  sttModel: string;
+  language: "" | "uz" | "ru";
+  minDurationSec: number;
+  dailyLimit: number;
+  since: string | null;
+  knowledge: string;
+  lastError: { at: string; message: string } | null;
+  hasAnthropicKey: boolean;
+  hasSttKey: boolean;
+  paused: boolean;
+  counts: Partial<Record<AnalysisStatus, number>>;
+  doneToday: number;
+}
+export type CallAiConfigInput = Partial<Pick<CallAiConfig, "enabled" | "model" | "sttProvider" | "sttBaseUrl" | "sttModel" | "language" | "minDurationSec" | "dailyLimit" | "knowledge">> & { anthropicKey?: string; sttKey?: string };
+export const fetchCallAiConfig = async () => (await apiClient.get<CallAiConfig>("/calls/ai/config")).data;
+export const saveCallAiConfig = async (input: CallAiConfigInput) => (await apiClient.put<CallAiConfig>("/calls/ai/config", input)).data;
+export const testCallAi = async () => (await apiClient.post<{ claude: string | null; stt: string | null }>("/calls/ai/test")).data;
+export const backfillCallAi = async (days: number) => (await apiClient.post<CallAiConfig>("/calls/ai/backfill", { days })).data;
+
+export interface AiQuality {
+  total: number;
+  avg: number | null;
+  workers: { userId: string | null; name: string | null; count: number; avg: number; criteria: Partial<Record<CriteriaKey, number>>; mistakes: number; compliance: number }[];
+}
+export const fetchAiQuality = async (from: string, to: string) => (await apiClient.get<AiQuality>("/calls/ai/quality", { params: { from, to } })).data;

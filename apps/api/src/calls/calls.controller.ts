@@ -8,13 +8,43 @@ import { AUDIO_TYPES } from "../telephony/telephony.service";
 import { LEAD_RECORDINGS_DIR } from "./calls.service";
 import { ApiBearerAuth, ApiOperation, ApiTags } from "@nestjs/swagger";
 import { CallsService } from "./calls.service";
-import { CreateCallLogDto, CreateLeadDto, DialSettingsDto, HolidayDto, ReportQueryDto, SetClientPhoneDto, SlaSettingsDto, UpdateLeadDto } from "./dto/calls.dto";
+import { CallAiService } from "./call-ai.service";
+import { CallAiBackfillDto, CallAiConfigDto, CreateCallLogDto, CreateLeadDto, DialSettingsDto, HolidayDto, ReportQueryDto, SetClientPhoneDto, SlaSettingsDto, UpdateLeadDto } from "./dto/calls.dto";
 import { Public } from "../common/decorators/public.decorator";
 import { CurrentUser, AuthenticatedUser } from "../common/decorators/current-user.decorator";
 
 @ApiTags("calls") @ApiBearerAuth() @Controller("calls")
 export class CallsController {
-  constructor(private calls: CallsService) {}
+  constructor(private calls: CallsService, private callAi: CallAiService) {}
+
+  // ---------- Suhbat tahlili (Claude AI) ----------
+
+  @Get("ai/config") @ApiOperation({ summary: "Suhbat tahlili sozlamalari (administrator; kalitlar qaytarilmaydi)" })
+  aiConfig(@CurrentUser() user: AuthenticatedUser) { return this.callAi.getConfig(user); }
+
+  @Put("ai/config") @ApiOperation({ summary: "Suhbat tahlili sozlamalarini saqlash (administrator)" })
+  aiSaveConfig(@Body() dto: CallAiConfigDto, @CurrentUser() user: AuthenticatedUser) { return this.callAi.updateConfig(user, dto); }
+
+  @Post("ai/test") @ApiOperation({ summary: "Claude va speech-to-text kalitlarini tekshirish (administrator)" })
+  aiTest(@CurrentUser() user: AuthenticatedUser) { return this.callAi.test(user); }
+
+  @Post("ai/backfill") @ApiOperation({ summary: "Oxirgi N kun yozuvlarini ham tahlil navbatiga qo'shish (administrator)" })
+  aiBackfill(@Body() dto: CallAiBackfillDto, @CurrentUser() user: AuthenticatedUser) { return this.callAi.backfill(user, dto.days); }
+
+  @Get("ai/quality") @ApiOperation({ summary: "Davr bo'yicha xodimlarning suhbat sifati (o'rtacha AI baho)" })
+  aiQuality(@Query() q: ReportQueryDto, @CurrentUser() user: AuthenticatedUser) { return this.calls.aiQuality(user, q.from, q.to); }
+
+  @Get("phone-calls/:id/analysis") @ApiOperation({ summary: "Qo'ng'iroq suhbatining AI tahlili" })
+  callAnalysis(@Param("id") id: string, @CurrentUser() user: AuthenticatedUser) { return this.calls.analysis(user, { callId: id }); }
+
+  @Post("phone-calls/:id/analysis") @ApiOperation({ summary: "Qo'ng'iroqni qayta tahlil qilish" })
+  callReanalyze(@Param("id") id: string, @CurrentUser() user: AuthenticatedUser) { return this.calls.reanalyze(user, { callId: id }); }
+
+  @Get("leads/:id/recordings/:rid/analysis") @ApiOperation({ summary: "Qo'lda biriktirilgan yozuvning AI tahlili" })
+  recAnalysis(@Param("id") id: string, @Param("rid") rid: string, @CurrentUser() user: AuthenticatedUser) { return this.calls.analysis(user, { leadId: id, recordingId: rid }); }
+
+  @Post("leads/:id/recordings/:rid/analysis") @ApiOperation({ summary: "Qo'lda biriktirilgan yozuvni qayta tahlil qilish" })
+  recReanalyze(@Param("id") id: string, @Param("rid") rid: string, @CurrentUser() user: AuthenticatedUser) { return this.calls.reanalyze(user, { leadId: id, recordingId: rid }); }
 
   // ---------- Lidga qo'lda biriktirilgan suhbat yozuvlari ----------
 

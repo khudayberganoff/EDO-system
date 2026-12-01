@@ -5,6 +5,7 @@ import clsx from "clsx";
 import { useAuth } from "../../context/AuthContext";
 import { LOSS_REASONS, PROJECT_CATEGORIES, createLead, deleteLead, deleteLeadRecording, downloadLeadsReport, fetchLeadRecordingLink, fetchLeadRecordings, uploadLeadRecording, type LeadRecording, fetchLeadHistory, fetchLeads, fetchSlaSettings, fetchPhoneCalls, followUps, updateLead, type Lead, type LeadInput, type LeadStage, type LossReason, type ProjectCategory } from "../../api/calls";
 import { CALL_STATUS, RecordingPlayer, fmtDur } from "./PhoneCallsTab";
+import { AnalysisBadge } from "./CallAnalysis";
 import { LEAD_STAGES, TONE_CLASSES, stageTitleKey } from "../../utils/leadStages";
 import { useLanguage } from "../../i18n/LanguageContext";
 import { LOCALE_OF } from "../../i18n/callsTranslations";
@@ -438,7 +439,10 @@ function LeadCalls({ leadId }: { leadId: string }) {
               {fmtDT(c.startedAt)}
             </span>
             <span className="text-slate-500">{t(CALL_STATUS[c.status].label)} · {fmtDur(c.durationSec)}</span>
-            {(c.hasRecording || c.recordingUrl) && <RecordingPlayer callId={c.id} />}
+            <span className="flex items-center gap-2">
+              <AnalysisBadge target={{ callId: c.id }} brief={c.analysis} />
+              {(c.hasRecording || c.recordingUrl) && <RecordingPlayer callId={c.id} />}
+            </span>
           </div>
         ))}
       </div>
@@ -891,6 +895,7 @@ function LeadRecordingRow({ leadId, rec, sub, canDelete, onDelete }: { leadId: s
         <div className="text-[11px] text-slate-400">{sub}</div>
       </div>
       <div className="flex items-center gap-2">
+        <AnalysisBadge target={{ leadId, recordingId: rec.id }} brief={rec.analysis} />
         {src ? (
           <>
             <audio controls autoPlay preload="metadata" src={src} className="h-8 w-52" onError={() => { setSrc(null); setFailed(true); }} />

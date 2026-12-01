@@ -7,6 +7,7 @@ import { useLanguage } from "../../i18n/LanguageContext";
 import { LOCALE_OF } from "../../i18n/callsTranslations";
 import type { TranslationKey } from "../../i18n/translations";
 import { useTelHref } from "../../utils/dial";
+import { AnalysisBadge } from "./CallAnalysis";
 
 export const CALL_STATUS: Record<PhoneCall["status"], { label: TranslationKey; tone: string }> = {
   ANSWERED: { label: "calls.status.ANSWERED", tone: "bg-emerald-100 text-emerald-800" },
@@ -61,11 +62,11 @@ export function PhoneCallsTab() {
       <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
         <table className="w-full text-sm">
           <thead className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
-            <tr><th className="px-4 py-3">{t("calls.calls.colTime")}</th><th className="px-4 py-3">{t("calls.calls.colNumber")}</th><th className="px-4 py-3">{t("calls.calls.colLead")}</th><th className="px-4 py-3">{t("calls.calls.colStatus")}</th><th className="px-4 py-3">{t("calls.calls.colDuration")}</th><th className="px-4 py-3">{t("calls.calls.colOperator")}</th><th className="px-4 py-3">{t("calls.calls.colRecording")}</th></tr>
+            <tr><th className="px-4 py-3">{t("calls.calls.colTime")}</th><th className="px-4 py-3">{t("calls.calls.colNumber")}</th><th className="px-4 py-3">{t("calls.calls.colLead")}</th><th className="px-4 py-3">{t("calls.calls.colStatus")}</th><th className="px-4 py-3">{t("calls.calls.colDuration")}</th><th className="px-4 py-3">{t("calls.calls.colOperator")}</th><th className="px-4 py-3">{t("calls.calls.colRecording")}</th><th className="px-4 py-3">{t("ai.col")}</th></tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
-            {isLoading && <tr><td colSpan={7} className="px-4 py-8 text-center text-slate-400">{t("calls.loading")}</td></tr>}
-            {!isLoading && items.length === 0 && <tr><td colSpan={7} className="px-4 py-8 text-center text-slate-400">{t("calls.calls.empty")}</td></tr>}
+            {isLoading && <tr><td colSpan={8} className="px-4 py-8 text-center text-slate-400">{t("calls.loading")}</td></tr>}
+            {!isLoading && items.length === 0 && <tr><td colSpan={8} className="px-4 py-8 text-center text-slate-400">{t("calls.calls.empty")}</td></tr>}
             {items.map((c) => {
               const Icon = c.direction === "OUT" ? PhoneOutgoing : c.status === "ANSWERED" ? PhoneIncoming : PhoneMissed;
               return (
@@ -88,6 +89,7 @@ export function PhoneCallsTab() {
                     ) : c.extension ? <span className="font-mono text-xs text-slate-500">☎ {c.extension}</span> : <span className="text-slate-300">—</span>}
                   </td>
                   <td className="px-4 py-3">{c.hasRecording || c.recordingUrl ? <RecordingPlayer callId={c.id} /> : <span className="text-slate-300">—</span>}</td>
+                  <td className="px-4 py-3"><AnalysisBadge target={{ callId: c.id }} brief={c.analysis} /></td>
                 </tr>
               );
             })}

@@ -106,3 +106,22 @@ export class ReportQueryDto {
   @Matches(/^\d{4}-\d{2}-\d{2}$/, { message: "Sana formati: YYYY-MM-DD" }) from!: string;
   @Matches(/^\d{4}-\d{2}-\d{2}$/, { message: "Sana formati: YYYY-MM-DD" }) to!: string;
 }
+
+/** Suhbat tahlili (Claude AI) sozlamalari - faqat administrator. Kalitlar bo'sh satr bilan o'chiriladi. */
+export class CallAiConfigDto {
+  @IsOptional() @IsBoolean() enabled?: boolean;
+  @IsOptional() @IsIn(["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"]) model?: string;
+  @IsOptional() @IsString() @MaxLength(300) anthropicKey?: string;
+  @IsOptional() @IsIn(["elevenlabs", "openai"]) sttProvider?: "elevenlabs" | "openai";
+  @IsOptional() @IsString() @MaxLength(300) sttBaseUrl?: string;
+  @IsOptional() @IsString() @MaxLength(100) sttModel?: string;
+  @IsOptional() @IsString() @MaxLength(300) sttKey?: string;
+  @IsOptional() @IsIn(["", "uz", "ru"]) language?: "" | "uz" | "ru";
+  @IsOptional() @IsInt() @Min(0) @Max(600) minDurationSec?: number;
+  @IsOptional() @IsInt() @Min(1) @Max(5000) dailyLimit?: number;
+  @IsOptional() @IsString() @MaxLength(20000) knowledge?: string;
+}
+
+export class CallAiBackfillDto {
+  @IsInt() @Min(1) @Max(90) days!: number;
+}

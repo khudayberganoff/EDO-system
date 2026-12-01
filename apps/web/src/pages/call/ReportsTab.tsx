@@ -2,7 +2,8 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { FileSpreadsheet } from "lucide-react";
 import clsx from "clsx";
-import { downloadLeadsReport, fetchReportSummary, type ReportCounts } from "../../api/calls";
+import { downloadLeadsReport, fetchAiQuality, fetchReportSummary, type ReportCounts } from "../../api/calls";
+import { CRITERIA, scoreTone } from "./CallAnalysis";
 import { stageTitleKey } from "../../utils/leadStages";
 import { useAuth } from "../../context/AuthContext";
 import { useLanguage } from "../../i18n/LanguageContext";
@@ -86,6 +87,7 @@ export function ReportsTab() {
 
           <Card title={t("report.bySource")}><CountsTable rows={data.sources} first={t("report.source")} /></Card>
           <Card title={t("report.byOperator")}><WorkersTable rows={data.operators} /></Card>
+          <AiQualityCard from={from} to={to} />
 
           <Card title={t("report.byCategory")}>
             <Bars rows={data.categories.map((c) => ({ label: t(`calls.project.cat.${c.category}` as TranslationKey), n: c.n, extra: c.contracts ? t("report.contractsN", { n: c.contracts }) : "" }))} total={T.n} color={() => "bg-brand-600"} />
@@ -233,5 +235,41 @@ function WorkersTable({ rows }: { rows: { key: string; handled: number; firstCon
       </table>
       <p className="mt-2 text-xs text-slate-400">{t("report.w.hint")}</p>
     </div>
+  );
+}
+
+/** Suhbat sifati (Claude AI): xodimlar bo'yicha o'rtacha baho va mezonlar. Tahlil bo'lmasa - ko'rsatilmaydi. */
+function AiQualityCard({ from, to }: { from: string; to: string }) {
+  const { t } = useLanguage();
+  const { data } = useQuery({ queryKey: ["calls", "ai-quality", from, to], queryFn: () => fetchAiQuality(from, to) });
+  if (!data?.total) return null;
+  return (
+    <Card title={`${t("ai.report.title")} · ${t("ai.report.avg")}: ${data.avg ?? "—"}/100 · ${t("ai.report.calls", { n: data.total })}`}>
+      <div className="overflow-x-auto">
+        <table className="w-full min-w-[720px] text-sm">
+          <thead><tr className="border-b border-slate-200 text-left text-xs text-slate-500">
+            <th className="py-2 pr-3 font-medium">{t("report.operator")}</th>
+            <th className="px-2 py-2 text-right font-medium">{t("ai.report.n")}</th>
+            <th className="px-2 py-2 text-right font-medium">{t("ai.report.score")}</th>
+            {CRITERIA.map((c) => <th key={c} className="px-2 py-2 text-right font-medium">{t(`ai.crit.${c}` as TranslationKey)}</th>)}
+            <th className="px-2 py-2 text-right font-medium">{t("ai.report.mistakes")}</th>
+            <th className="px-2 py-2 text-right font-medium">{t("ai.report.compliance")}</th>
+          </tr></thead>
+          <tbody className="divide-y divide-slate-100">
+            {data.workers.map((w) => (
+              <tr key={w.userId ?? "-"}>
+                <td className="py-2 pr-3 text-slate-800">{w.name ?? t("ai.report.unknown")}</td>
+                <td className="px-2 py-2 text-right tabular-nums">{w.count}</td>
+                <td className="px-2 py-2 text-right"><span className={clsx("rounded-full px-2 py-0.5 text-xs font-semibold", scoreTone(w.avg))}>{w.avg}</span></td>
+                {CRITERIA.map((c) => <td key={c} className="px-2 py-2 text-right tabular-nums text-slate-600">{w.criteria[c] ?? "—"}</td>)}
+                <td className="px-2 py-2 text-right tabular-nums text-rose-600">{w.mistakes}</td>
+                <td className="px-2 py-2 text-right tabular-nums text-amber-700">{w.compliance}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <p className="mt-2 text-xs text-slate-400">{t("ai.report.hint")}</p>
+      </div>
+    </Card>
   );
 }
