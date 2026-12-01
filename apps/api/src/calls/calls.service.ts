@@ -1,5 +1,6 @@
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from "@nestjs/common";
 import { PrismaService } from "../prisma/prisma.service";
+import { linkPreviousCalls } from "./link-calls";
 import { CrmService, type CrmContract } from "../crm/crm.service";
 import { SettingsService } from "../settings/settings.service";
 import { AuditLogService } from "../audit-log/audit-log.service";
@@ -450,6 +451,7 @@ export class CallsService {
       },
       include: { owner: { select: { id: true, fullName: true, position: true } } },
     });
+    await linkPreviousCalls(this.prisma, lead.id, lead.phone);
     await this.auditLog.record({ userId: actor.id, action: AuditAction.CREATE, metadata: { kind: "callLead", leadId: lead.id } });
     return lead;
   }

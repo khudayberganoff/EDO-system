@@ -9,6 +9,7 @@ import { siteMode } from "../common/site-mode";
 import { RESOLVED_STAGES } from "../calls/lead-sla";
 import { DEFAULT_SCOPES, GraphError, dialogBase, graph, graphAll, graphVersion } from "./meta-graph";
 import { META_TARGETS, formatTashkent, mapMetaLead, type MetaLeadData, type MetaQuestion } from "./meta-lead-mapper";
+import { linkPreviousCalls } from "../calls/link-calls";
 
 const CONFIG_KEY = "meta_app";
 const TOKEN_PURPOSE = "meta-token";
@@ -596,6 +597,7 @@ export class MetaService implements OnModuleInit, OnModuleDestroy {
           stageLogs: { create: { toStage: stage } },
         },
       });
+      await linkPreviousCalls(this.prisma, lead.id, lead.phone);
       await this.notify(lead.id, m, assigneeId, false);
       return lead.id;
     } catch (e: any) {
