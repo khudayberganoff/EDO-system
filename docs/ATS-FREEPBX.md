@@ -45,6 +45,10 @@ Qo'ng'iroqlar **navbatga (Queue)** tushsa, navbatda ham yoqing: *Applications �
 **Call Recording** (*Recording Options*) = **Force** → Submit → Apply Config. Navbat orqali javob bergan operator ham
 (`Local/101@from-queue-…`) to'g'ri aniqlanadi.
 
+Navbatga tushgan qo'ng'iroq Call-markazga **suhbat tugagach** yuboriladi: bir operator javob berganda boshqa operatorlarda
+(MicroSIP: "Ответил в другом месте") u "javobsiz" bo'lib ko'rinsa ham, Call-markazda "Javob berildi" va javob bergan operator chiqadi.
+Skript yangilanganda oxirgi 24 soatda xato "javobsiz" deb yuborilgan navbat qo'ng'iroqlari avtomatik tuzatiladi.
+
 Yozuvlar `/var/spool/asterisk/monitor/YYYY/MM/DD/` papkasiga tushadi. Mijozni suhbat yozib olinishi haqida ogohlantiring
 (kirish xabari) — bu qonuniy talab.
 
