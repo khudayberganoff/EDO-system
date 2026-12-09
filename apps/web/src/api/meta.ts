@@ -29,6 +29,8 @@ export interface MetaStatus {
   lastError: { message: string | null; at: string } | null;
   /** Meta'dan oxirgi kelgan webhook so'rovi: qabul qilindimi yoki nima uchun rad etildi */
   lastWebhook: { at: string; ok: boolean; error: string | null } | null;
+  /** Zaxira tekshiruv (har 10 daqiqada webhook kelmagan lidlarni Meta'dan so'rash) natijasi */
+  sync: MetaSyncResult | null;
   stages: string[];
   organizations: { id: string; name: string }[];
   users: { id: string; fullName: string; role: string }[];
@@ -79,4 +81,6 @@ export const fetchMetaForms = async (pageId: string, refresh = false) => (await 
 export const saveMetaForm = async (formId: string, payload: { enabled?: boolean | null; mapping?: Record<string, MetaTarget>; stage?: string | null; organizationId?: string | null; assigneeId?: string | null }) =>
   (await apiClient.put(`/meta/forms/${formId}/mapping`, payload)).data;
 export const fetchMetaEvents = async () => (await apiClient.get<MetaEvent[]>("/meta/events")).data;
+export interface MetaSyncResult { at: string; manual: boolean; found: number; requeued: number; resubscribed: string[]; errors: string[] }
+export const syncMeta = async () => (await apiClient.post<MetaSyncResult>("/meta/sync")).data;
 export const retryMetaEvent = async (id: string) => (await apiClient.post(`/meta/events/${id}/retry`)).data;

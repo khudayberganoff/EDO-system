@@ -4,9 +4,9 @@ import { useSearchParams } from "react-router-dom";
 import { AlertTriangle, Check, ChevronDown, ChevronRight, Copy, Facebook, Link2, Loader2, RefreshCw, RotateCcw, Unlink, X } from "lucide-react";
 import clsx from "clsx";
 import {
-  connectMetaPage, disconnectMeta, disconnectMetaPage, fetchMetaEvents, fetchMetaForms, fetchMetaStatus, regenerateMetaVerifyToken,
+  connectMetaPage, disconnectMeta, disconnectMetaPage, fetchMetaEvents, fetchMetaForms, fetchMetaStatus, regenerateMetaVerifyToken, syncMeta,
   retryMetaEvent, saveMetaApp, saveMetaForm, startMetaOauth, updateMetaPage,
-  type MetaForm, type MetaStatus, type MetaTarget,
+  type MetaForm, type MetaStatus, type MetaSyncResult, type MetaTarget,
 } from "../../api/meta";
 import type { LeadStage } from "../../api/calls";
 import { useLanguage } from "../../i18n/LanguageContext";
@@ -119,6 +119,7 @@ export function MetaLeadsCard() {
             : `${fmt(data.lastWebhook.at)} · ${data.lastWebhook.ok ? t("meta.webhookOk") : `${t("meta.webhookRejected")}: ${data.lastWebhook.error ?? ""}`}`}
         </p>
       )}
+      {data.connection && <SyncLine sync={data.sync} fmt={fmt} />}
       {data.lastError?.message && (
         <p className="mb-4 rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-700"><b>{t("meta.lastError")}</b> ({fmt(data.lastError.at)}): {data.lastError.message}</p>
       )}
@@ -520,6 +521,34 @@ function EventsLog({ fmt }: { fmt: (d?: string | null) => string }) {
           </table>
         </div>
       )}
+    </div>
+  );
+}
+
+/** Zaxira tekshiruv: webhook yetib kelmagan lidlarni Meta'dan so'rash (har 10 daqiqada avtomatik, yoki tugma bilan) */
+function SyncLine({ sync, fmt }: { sync: MetaSyncResult | null; fmt: (d: string | null) => string }) {
+  const { t } = useLanguage();
+  const qc = useQueryClient();
+  const run = useMutation({ mutationFn: syncMeta, onSettled: () => qc.invalidateQueries({ queryKey: ["meta"] }) });
+  const r = run.data ?? sync;
+  const bad = !!r?.errors.length;
+  return (
+    <div className={clsx("mb-4 flex flex-wrap items-center justify-between gap-2 rounded-lg px-3 py-2 text-xs", bad ? "bg-rose-50 text-rose-700" : "bg-slate-50 text-slate-600")}>
+      <span>
+        <b>{t("meta.sync.title")}:</b>{" "}
+        {!r ? t("meta.sync.never") : (
+          <>
+            {fmt(r.at)} · {r.found ? <b className="text-emerald-700">{t("meta.sync.found", { n: r.found })}</b> : t("meta.sync.none")}
+            {r.requeued > 0 && ` · ${t("meta.sync.requeued", { n: r.requeued })}`}
+            {r.resubscribed.length > 0 && <b className="text-amber-700"> · {t("meta.sync.resub", { pages: r.resubscribed.join(", ") })}</b>}
+            {bad && <> · {t("meta.sync.error")}: {r.errors.join("; ")}</>}
+          </>
+        )}
+        <span className="block text-[11px] text-slate-400">{t("meta.sync.hint")}</span>
+      </span>
+      <button onClick={() => run.mutate()} disabled={run.isPending} className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50">
+        <RefreshCw size={13} className={run.isPending ? "animate-spin" : ""} /> {run.isPending ? t("meta.sync.running") : t("meta.sync.now")}
+      </button>
     </div>
   );
 }
