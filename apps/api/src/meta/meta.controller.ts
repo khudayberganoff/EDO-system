@@ -147,6 +147,10 @@ export class MetaController {
     return this.meta.saveForm(formId, dto);
   }
 
+  @ApiBearerAuth() @Roles(Role.ADMIN) @Post("sync") @HttpCode(200)
+  @ApiOperation({ summary: "Zaxira tekshiruv: webhook kelmagan lidlarni Meta'dan so'rash va obunani tekshirish" })
+  sync() { return this.meta.sync(true); }
+
   @ApiBearerAuth() @Roles(Role.ADMIN) @Get("events")
   events(@Query("status") status?: string) {
     return this.meta.events(status && ["new", "done", "skipped", "error"].includes(status) ? status : undefined);

@@ -14,6 +14,22 @@ import { linkPreviousCalls } from "../calls/link-calls";
 const CONFIG_KEY = "meta_app";
 const TOKEN_PURPOSE = "meta-token";
 const LAST_WEBHOOK_KEY = "meta_last_webhook";
+/** Zaxira tekshiruv holati: har sahifa uchun qaysi vaqtgacha tekshirilgani va oxirgi natija */
+const SYNC_KEY = "meta_sync";
+const SYNC_MS = 10 * 60_000;
+
+export interface MetaSyncResult {
+  at: string;
+  manual: boolean;
+  /** Webhook kelmagan, tekshiruvda topilgan lidlar */
+  found: number;
+  /** Xato bilan qolgan va qayta navbatga qo'yilgan lidlar */
+  requeued: number;
+  /** Webhook obunasi tushib qolgan va qayta ulangan sahifalar */
+  resubscribed: string[];
+  errors: string[];
+}
+interface SyncState { pages: Record<string, { since: string }>; last: MetaSyncResult | null }
 const SECRET_PURPOSE = "meta-app-secret";
 /** Lid tushishi mumkin bo'lgan bosqichlar (sana talab qiladigan "Uchrashuv" va "Qayta bog'lanish"dan tashqari) */
 export const META_STAGES = ["NEW", "INFO_GIVEN", "VISITED", "CONTRACT", "UNQUALIFIED"];
@@ -55,6 +71,8 @@ export class MetaService implements OnModuleInit, OnModuleDestroy {
   private timer: NodeJS.Timeout | null = null;
   private draining = false;
   private drainAgain = false;
+  private syncTimer: NodeJS.Timeout | null = null;
+  private syncing: Promise<MetaSyncResult> | null = null;
 
   constructor(private prisma: PrismaService, private telegram: CallTelegramService) {}
 
@@ -63,8 +81,15 @@ export class MetaService implements OnModuleInit, OnModuleDestroy {
     // Navbatdagi (qayta urinish kutayotgan yoki server o'chiq paytda qolib ketgan) xabarlar har 15 soniyada ko'riladi
     this.timer = setInterval(() => void this.drain(), 15_000);
     this.timer.unref();
+    // Zaxira: webhook yetib kelmagan lidlar har 10 daqiqada Meta'dan so'raladi (server ishga tushgach 1 daqiqada birinchisi)
+    setTimeout(() => void this.sync(false), 60_000).unref();
+    this.syncTimer = setInterval(() => void this.sync(false), SYNC_MS);
+    this.syncTimer.unref();
   }
-  onModuleDestroy() { if (this.timer) clearInterval(this.timer); }
+  onModuleDestroy() {
+    if (this.timer) clearInterval(this.timer);
+    if (this.syncTimer) clearInterval(this.syncTimer);
+  }
 
   // ==================== Sozlama ====================
 
@@ -213,6 +238,7 @@ export class MetaService implements OnModuleInit, OnModuleDestroy {
       })),
       stats: { today, total, pending, lastLeadAt },
       lastWebhook,
+      sync: (await this.syncState()).last,
       lastError: lastErr ? { message: lastErr.error, at: lastErr.updatedAt } : null,
       stages: META_STAGES,
       organizations: orgs,
@@ -650,6 +676,90 @@ export class MetaService implements OnModuleInit, OnModuleDestroy {
     for (const chat of admins) {
       await this.telegram.notify(chat, `⚠️ <b>Facebook Lead Ads</b>: "${escapeHtml(page.pageName)}" sahifasi tokeni bekor bo'ldi, lidlar tushmayapti. Integratsiyani qayta ulang.${link ? `\n<a href="${link}">Sozlamalarni ochish</a>` : ""}`);
     }
+  }
+
+  // ==================== Zaxira tekshiruv ====================
+
+  private async syncState(): Promise<SyncState> {
+    const row = await this.prisma.appSetting.findUnique({ where: { key: SYNC_KEY } });
+    try { return row ? { pages: {}, last: null, ...JSON.parse(row.value) } : { pages: {}, last: null }; } catch { return { pages: {}, last: null }; }
+  }
+
+  /** Bir vaqtda bitta tekshiruv; qo'lda bosilganda ham ketayotganining natijasi qaytadi. */
+  sync(manual: boolean): Promise<MetaSyncResult> {
+    if (!this.syncing) {
+      this.syncing = this.runSync(manual)
+        .catch((e) => ({ at: new Date().toISOString(), manual, found: 0, requeued: 0, resubscribed: [], errors: [String(e?.message ?? e)] }))
+        .finally(() => { this.syncing = null; });
+    }
+    return this.syncing;
+  }
+
+  /**
+   * Webhook'ga qaram bo'lmaslik uchun: har bir ulangan sahifada (1) ilovaning leadgen obunasi borligi tekshiriladi va
+   * tushib qolgan bo'lsa qayta ulanadi; (2) qabul qilinadigan formalarning oxirgi tekshiruvdan beri kelgan lidlari
+   * Meta'dan so'raladi va navbatda yo'qlari qo'shiladi (leadgen_id bo'yicha - dublikat bo'lmaydi). Birinchi marta -
+   * oxirgi 30 kun (sahifa ulangan kundan oldin emas).
+   */
+  private async runSync(manual: boolean): Promise<MetaSyncResult> {
+    const a = await this.app();
+    const state = await this.syncState();
+    const res: MetaSyncResult = { at: new Date().toISOString(), manual, found: 0, requeued: 0, resubscribed: [], errors: [] };
+    const pages = await this.prisma.metaPage.findMany({ where: { subscribed: true }, include: { forms: true } });
+    for (const p of pages) {
+      const startedAt = new Date();
+      try {
+        const auth = await this.pageAuth(p).catch(() => { throw new GraphError("Sahifa tokenini o'qib bo'lmadi - qayta ulang", 401, 190); });
+        if (a.appId) {
+          const subs = await graph("GET", `${p.pageId}/subscribed_apps`, {}, auth);
+          const mine = (subs?.data ?? []).find((x: any) => String(x?.id) === String(a.appId));
+          if (!mine || (Array.isArray(mine.subscribed_fields) && !mine.subscribed_fields.includes("leadgen"))) {
+            await graph("POST", `${p.pageId}/subscribed_apps`, { subscribed_fields: "leadgen" }, auth);
+            res.resubscribed.push(p.pageName);
+            this.logger.warn(`"${p.pageName}" sahifasining leadgen obunasi tushib qolgan edi - qayta ulandi`);
+          }
+        }
+        const prev = state.pages[p.pageId]?.since;
+        // Oldingi tekshiruv bilan 1 soat ustma-ust (Meta lidni biroz kechikib ko'rsatishi mumkin)
+        const since = prev ? new Date(prev).getTime() - 3600_000 : Math.max(Date.now() - 30 * 86_400_000, p.createdAt.getTime());
+        const filtering = JSON.stringify([{ field: "time_created", operator: "GREATER_THAN", value: Math.floor(since / 1000) }]);
+        const forms = await graphAll(`${p.pageId}/leadgen_forms`, { fields: "id,name,status" }, auth);
+        for (const f of forms) {
+          const formId = String(f.id);
+          const local = p.forms.find((x) => x.formId === formId);
+          const accepted = local?.enabled === true || (local?.enabled !== false && p.allForms && !["ARCHIVED", "DELETED"].includes(String(f.status ?? "")));
+          if (!accepted) continue;
+          const leads = await graphAll(`${formId}/leads`, { fields: "id,created_time,ad_id", filtering }, auth, 20);
+          for (const l of leads) {
+            const leadgenId = String(l.id);
+            try {
+              await this.prisma.metaWebhookEvent.create({
+                data: { leadgenId, pageId: p.pageId, formId, adId: l.ad_id ? String(l.ad_id) : null, rawPayload: { source: "sync", leadgen_id: leadgenId, form_id: formId, created_time: l.created_time ?? null } },
+              });
+              res.found++;
+            } catch (e: any) {
+              if (e?.code !== "P2002") throw e;
+              // Avval xato bilan qolgan (masalan token bekor bo'lgan paytda) - qayta urinamiz
+              const r = await this.prisma.metaWebhookEvent.updateMany({ where: { leadgenId, status: "error" }, data: { status: "new", attempts: 0, error: null, nextAttemptAt: new Date() } });
+              res.requeued += r.count;
+            }
+          }
+        }
+        state.pages[p.pageId] = { since: startedAt.toISOString() };
+      } catch (e: any) {
+        const message = String(e?.message ?? e).slice(0, 300);
+        res.errors.push(`${p.pageName}: ${message}`);
+        await this.handleGraphError(p.pageId, e);
+      }
+    }
+    if (res.found || res.resubscribed.length || res.errors.length) {
+      this.logger.log(`Zaxira tekshiruv: ${res.found} ta yangi lid, ${res.requeued} ta qayta urinish, obuna tiklandi: ${res.resubscribed.join(", ") || "-"}${res.errors.length ? `, xatolar: ${res.errors.join("; ")}` : ""}`);
+    }
+    state.last = res;
+    const value = JSON.stringify(state);
+    await this.prisma.appSetting.upsert({ where: { key: SYNC_KEY }, create: { key: SYNC_KEY, value }, update: { value } });
+    if (res.found || res.requeued) await this.drain();
+    return res;
   }
 
   // ==================== Jurnal ====================
