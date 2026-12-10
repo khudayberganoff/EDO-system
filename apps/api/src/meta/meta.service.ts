@@ -14,6 +14,8 @@ import { linkPreviousCalls } from "../calls/link-calls";
 const CONFIG_KEY = "meta_app";
 const TOKEN_PURPOSE = "meta-token";
 const LAST_WEBHOOK_KEY = "meta_last_webhook";
+/** Lidlarni olish uchun shart bo'lgan ruxsatlar (rad etilsa ogohlantiriladi) */
+const REQUIRED_SCOPES = ["leads_retrieval", "pages_show_list", "pages_manage_metadata", "pages_read_engagement"];
 /** Zaxira tekshiruv holati: har sahifa uchun qaysi vaqtgacha tekshirilgani va oxirgi natija */
 const SYNC_KEY = "meta_sync";
 const SYNC_MS = 10 * 60_000;
@@ -256,7 +258,8 @@ export class MetaService implements OnModuleInit, OnModuleDestroy {
     const state = crypto.randomBytes(24).toString("base64url");
     const redirectUri = this.redirectUri(base);
     this.states.set(state, { userId: actor.id, redirectUri, returnUrl, exp: Date.now() + STATE_TTL_MS });
-    const q = new URLSearchParams({ client_id: a.appId, redirect_uri: redirectUri, state, response_type: "code" });
+    // rerequest - avval rad etilgan ruxsatlar oynada qayta so'raladi
+    const q = new URLSearchParams({ client_id: a.appId, redirect_uri: redirectUri, state, response_type: "code", auth_type: "rerequest" });
     // Facebook Login for Business: konfiguratsiya ID berilsa, ruxsatlar shu konfiguratsiyadan olinadi
     const configId = process.env.META_LOGIN_CONFIG_ID?.trim() || a.cfg.loginConfigId;
     if (configId) q.set("config_id", configId);
@@ -297,6 +300,30 @@ export class MetaService implements OnModuleInit, OnModuleDestroy {
       }
       await this.prisma.metaConnection.deleteMany({ where: { id: { not: conn.id } } });
       this.logger.log(`Facebook ulandi: ${me.name ?? me.id}, sahifalar: ${pages.length}`);
+
+      // Qayta ulashda: lidlari qabul qilinayotgan sahifa Facebook oynasida tanlanmagan bo'lsa yoki ruxsat rad etilgan
+      // bo'lsa - eski token ishlamaydi, buni aniq aytamiz. Tanlanganlari yangi token bilan qayta obuna qilinadi.
+      const got = new Set(pages.map((p: any) => String(p?.id)));
+      const missing = await this.prisma.metaPage.findMany({ where: { subscribed: true, pageId: { notIn: [...got] } }, select: { id: true, pageName: true } });
+      for (const m of missing) {
+        await this.prisma.metaPage.update({ where: { id: m.id }, data: { lastError: "Qayta ulashda Facebook oynasida bu sahifa tanlanmadi (yoki akkaunt endi sahifa administratori emas) - lidlar olinmaydi.", lastErrorAt: new Date() } });
+      }
+      const declined = await graph("GET", "me/permissions", {}, auth)
+        .then((r) => (r?.data ?? []).filter((x: any) => x?.status !== "granted" && REQUIRED_SCOPES.includes(x?.permission)).map((x: any) => String(x.permission)))
+        .catch(() => [] as string[]);
+      for (const p of await this.prisma.metaPage.findMany({ where: { subscribed: true, pageId: { in: [...got] } } })) {
+        await graph("POST", `${p.pageId}/subscribed_apps`, { subscribed_fields: "leadgen" }, await this.pageAuth(p))
+          .catch((e) => this.handleGraphError(p.pageId, e));
+      }
+      if (missing.length || declined.length) {
+        await this.prisma.metaConnection.update({ where: { id: conn.id }, data: { status: "REAUTH" } });
+        const why = [
+          missing.length ? `Facebook oynasida ${missing.map((m) => `«${m.pageName}»`).join(", ")} sahifasi tanlanmadi` : "",
+          declined.length ? `ruxsat berilmadi: ${declined.join(", ")}` : "",
+        ].filter(Boolean).join("; ");
+        return this.back(st.returnUrl, "partial", `${why}. Qayta ulang va hammasini belgilang.`);
+      }
+      void this.sync(false);
       return this.back(st.returnUrl, "connected");
     } catch (e: any) {
       this.logger.warn(`OAuth xatosi: ${e?.message ?? e}`);

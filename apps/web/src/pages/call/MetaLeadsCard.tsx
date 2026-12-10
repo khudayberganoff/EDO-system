@@ -48,7 +48,8 @@ export function MetaLeadsCard() {
   useEffect(() => {
     const result = params.get("meta");
     if (!result) return;
-    setBanner(result === "connected" ? { ok: true, text: t("meta.connectedOk") } : { ok: false, text: `${t("meta.connectFailed")}: ${params.get("reason") ?? ""}` });
+    setBanner(result === "connected" ? { ok: true, text: t("meta.connectedOk") }
+      : { ok: false, text: `${t(result === "partial" ? "meta.connectPartial" : "meta.connectFailed")}: ${params.get("reason") ?? ""}` });
     const next = new URLSearchParams(params);
     next.delete("meta"); next.delete("reason");
     setParams(next, { replace: true });
