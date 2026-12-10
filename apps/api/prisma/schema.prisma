@@ -814,6 +814,10 @@ model CallLead {
   owner          User?        @relation("CallLeadOwner", fields: [ownerId], references: [id])
   phoneCalls     PhoneCall[]
   stageChangedAt DateTime     @default(now())
+  /// Arxivga o'tgan vaqt: "Sifatsiz lead" 5 kundan keyin avtomatik (yoki qo'lda) arxivlanadi - Kanban'da ko'rinmaydi
+  archivedAt     DateTime?
+  /// Arxivdan qo'lda chiqarilgan vaqt - shundan keyin yana 5 kun kutiladi
+  unarchivedAt   DateTime?
   /// Birinchi javob vaqti (bosqich "Yangi lead"dan o'zgartirildi yoki qo'ng'iroq qilindi) - 24 soatlik muddat uchun
   respondedAt    DateTime?
   /// Natija vaqti (uchrashuv belgilandi yoki "Sifatsiz lead") - 72 soatlik muddat uchun

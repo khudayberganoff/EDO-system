@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, Delete, Get, Param, Patch, Post, Put, Query, Res, UploadedFile, UseInterceptors } from "@nestjs/common";
+import { BadRequestException, Body, Controller, Delete, Get, HttpCode, Param, Patch, Post, Put, Query, Res, UploadedFile, UseInterceptors } from "@nestjs/common";
 import { FileInterceptor } from "@nestjs/platform-express";
 import { diskStorage } from "multer";
 import * as fs from "fs";
@@ -130,8 +130,14 @@ export class CallsController {
     return this.calls.stats(user, Number(days) || 1);
   }
 
-  @Get("leads") @ApiOperation({ summary: "Lidlar Kanban'i (barcha bosqichlar)" })
-  leads(@CurrentUser() user: AuthenticatedUser) { return this.calls.leads(user); }
+  @Get("leads") @ApiOperation({ summary: "Lidlar Kanban'i (barcha bosqichlar); ?archived=1 - arxivdagi lidlar" })
+  leads(@Query("archived") archived: string | undefined, @CurrentUser() user: AuthenticatedUser) { return this.calls.leads(user, archived === "1" || archived === "true"); }
+
+  @Post("leads/:id/archive") @HttpCode(200) @ApiOperation({ summary: "Sifatsiz lidni arxivlash" })
+  archiveLead(@Param("id") id: string, @CurrentUser() user: AuthenticatedUser) { return this.calls.setArchived(user, id, true); }
+
+  @Post("leads/:id/unarchive") @HttpCode(200) @ApiOperation({ summary: "Lidni arxivdan chiqarish" })
+  unarchiveLead(@Param("id") id: string, @CurrentUser() user: AuthenticatedUser) { return this.calls.setArchived(user, id, false); }
 
   @Post("leads") @ApiOperation({ summary: "Yangi lid qo'shish" })
   createLead(@Body() dto: CreateLeadDto, @CurrentUser() user: AuthenticatedUser) { return this.calls.createLead(user, dto); }

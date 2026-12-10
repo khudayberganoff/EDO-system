@@ -1,9 +1,9 @@
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, Pause, Briefcase, CalendarClock, Clock, Download, Facebook, FileSpreadsheet, Loader2, Mic, Play, Repeat, Upload, History, Instagram, LayoutList, Phone, PhoneIncoming, PhoneMissed, PhoneOutgoing, Plus, Rows3, Trash2, X } from "lucide-react";
+import { AlertTriangle, Archive, ArchiveRestore, Search, Pause, Briefcase, CalendarClock, Clock, Download, Facebook, FileSpreadsheet, Loader2, Mic, Play, Repeat, Upload, History, Instagram, LayoutList, Phone, PhoneIncoming, PhoneMissed, PhoneOutgoing, Plus, Rows3, Trash2, X } from "lucide-react";
 import clsx from "clsx";
 import { useAuth } from "../../context/AuthContext";
-import { LOSS_REASONS, PROJECT_CATEGORIES, createLead, deleteLead, deleteLeadRecording, downloadLeadsReport, fetchLeadRecordingLink, fetchLeadRecordings, uploadLeadRecording, type LeadRecording, fetchLeadHistory, fetchLeads, fetchSlaSettings, fetchPhoneCalls, followUps, updateLead, type Lead, type LeadInput, type LeadStage, type LossReason, type ProjectCategory } from "../../api/calls";
+import { LOSS_REASONS, PROJECT_CATEGORIES, archiveLead, fetchArchivedLeads, unarchiveLead, createLead, deleteLead, deleteLeadRecording, downloadLeadsReport, fetchLeadRecordingLink, fetchLeadRecordings, uploadLeadRecording, type LeadRecording, fetchLeadHistory, fetchLeads, fetchSlaSettings, fetchPhoneCalls, followUps, updateLead, type Lead, type LeadInput, type LeadStage, type LossReason, type ProjectCategory } from "../../api/calls";
 import { CALL_STATUS, RecordingPlayer, fmtDur } from "./PhoneCallsTab";
 import { AnalysisBadge } from "./CallAnalysis";
 import { LEAD_STAGES, TONE_CLASSES, stageTitleKey } from "../../utils/leadStages";
@@ -50,6 +50,8 @@ export function LeadsBoard({ canEdit, isAdmin }: { canEdit: boolean; isAdmin: bo
   const [pendingMove, setPendingMove] = useState<{ lead: Lead; stage: LeadStage } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [reportOpen, setReportOpen] = useState(false);
+  // Arxiv: 5 kundan oshgan "Sifatsiz lead"lar (Kanban'da ko'rinmaydi)
+  const [archiveOpen, setArchiveOpen] = useState(false);
   // Kartochka ko'rinishi: ixcham (bir qator - ism va muddat) yoki batafsil. Tanlov brauzerda eslab qolinadi.
   const [compact, setCompact] = useState<boolean>(() => {
     try { return localStorage.getItem("leads.view") !== "full"; } catch { return true; }
@@ -101,9 +103,12 @@ export function LeadsBoard({ canEdit, isAdmin }: { canEdit: boolean; isAdmin: bo
         <button onClick={() => setReportOpen(true)} className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-700 shadow-sm transition hover:bg-slate-50">
           <FileSpreadsheet size={16} className="text-emerald-600" /> {t("report.button")}
         </button>
-        <button onClick={toggleView} title={compact ? t("calls.leads.viewFull") : t("calls.leads.viewCompact")} className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-700 shadow-sm transition hover:bg-slate-50">
-          {compact ? <LayoutList size={16} /> : <Rows3 size={16} />} {compact ? t("calls.leads.viewFull") : t("calls.leads.viewCompact")}
+        <button onClick={() => setArchiveOpen((v) => !v)} className={clsx("flex items-center gap-1.5 rounded-lg border px-3 py-2.5 text-sm shadow-sm transition", archiveOpen ? "border-brand-700 bg-brand-800 text-white" : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50")}>
+          <Archive size={16} /> {t("calls.archive.button")}
         </button>
+        {!archiveOpen && <button onClick={toggleView} title={compact ? t("calls.leads.viewFull") : t("calls.leads.viewCompact")} className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-700 shadow-sm transition hover:bg-slate-50">
+          {compact ? <LayoutList size={16} /> : <Rows3 size={16} />} {compact ? t("calls.leads.viewFull") : t("calls.leads.viewCompact")}
+        </button>}
         {/* Lid qo'shish va o'chirish - faqat tizim administratori */}
         {isAdmin && (
           <button onClick={() => setEditing("new")} className="flex shrink-0 items-center gap-2 rounded-lg bg-brand-800 px-5 py-2.5 text-sm font-medium text-white shadow-sm transition hover:bg-brand-700">
@@ -114,6 +119,7 @@ export function LeadsBoard({ canEdit, isAdmin }: { canEdit: boolean; isAdmin: bo
       </div>
       {error && <p className="mb-3 rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}
 
+      {archiveOpen ? <ArchiveList canEdit={canEdit} onOpen={(l) => setEditing(l)} /> : <>
       <div className="mb-4 flex flex-wrap gap-2 text-xs">
         <span className={clsx("flex items-center gap-1.5 rounded-full px-3 py-1.5 font-medium", stats.lateResponse ? "bg-rose-600 text-white" : "bg-slate-100 text-slate-600")}>
           {stats.lateResponse ? <AlertTriangle size={13} /> : <Clock size={13} />}
@@ -144,6 +150,7 @@ export function LeadsBoard({ canEdit, isAdmin }: { canEdit: boolean; isAdmin: bo
                 <div className={clsx("flex min-h-[92px] flex-col items-center justify-center rounded-xl border px-3 py-3 text-center", TONE_CLASSES[col.tone])}>
                   <div className="text-sm font-semibold leading-tight">{t(col.title)}</div>
                   {col.hint && <div className="mt-1 text-[11px] leading-tight opacity-80">{t(col.hint)}</div>}
+                  {col.stage === "UNQUALIFIED" && <div className="mt-0.5 flex items-center gap-1 text-[10px] leading-tight opacity-70"><Archive size={10} /> {t("calls.archive.after", { n: 5 })}</div>}
                   <div className="mt-1.5 rounded-full bg-white/70 px-2 py-0.5 text-[11px] font-medium">{items.length}</div>
                 </div>
 
@@ -238,6 +245,7 @@ export function LeadsBoard({ canEdit, isAdmin }: { canEdit: boolean; isAdmin: bo
           })}
         </div>
       </div>
+      </>}
       {isLoading && <p className="mt-3 text-sm text-slate-400">{t("calls.loading")}</p>}
 
       {pendingMove && (
@@ -335,6 +343,7 @@ function LeadModal({ lead, canEdit, isAdmin, onClose, onSaved }: { lead: Lead | 
     onError: (e: any) => setError(errText(e) ?? t("calls.saveFailed")),
   });
   const remove = useMutation({ mutationFn: () => deleteLead(lead!.id), onSuccess: onSaved, onError: (e: any) => setError(errText(e) ?? t("calls.saveFailed")) });
+  const archive = useMutation({ mutationFn: (on: boolean) => (on ? archiveLead(lead!.id) : unarchiveLead(lead!.id)), onSuccess: onSaved, onError: (e: any) => setError(errText(e) ?? t("calls.saveFailed")) });
 
   const needMeeting = form.stage === "MEETING";
   // "Ma'lumot berildi"ga o'tkazilayotganda (yoki shu bosqichda yangi lid) qayta aloqa vaqti majburiy
@@ -407,9 +416,16 @@ function LeadModal({ lead, canEdit, isAdmin, onClose, onSaved }: { lead: Lead | 
         {error && <p className="mt-3 text-xs text-rose-600">{error}</p>}
         {canEdit && (
           <div className="mt-5 flex items-center justify-between gap-2">
-            {lead && isAdmin ? (
-              <button onClick={() => window.confirm(t("calls.leads.deleteConfirm")) && remove.mutate()} className="flex items-center gap-1.5 text-sm text-rose-600 hover:text-rose-700"><Trash2 size={15} /> {t("calls.leads.delete")}</button>
-            ) : <span />}
+            <div className="flex items-center gap-4">
+              {lead && isAdmin && (
+                <button onClick={() => window.confirm(t("calls.leads.deleteConfirm")) && remove.mutate()} className="flex items-center gap-1.5 text-sm text-rose-600 hover:text-rose-700"><Trash2 size={15} /> {t("calls.leads.delete")}</button>
+              )}
+              {lead?.archivedAt ? (
+                <button onClick={() => archive.mutate(false)} disabled={archive.isPending} className="flex items-center gap-1.5 text-sm text-slate-600 hover:text-slate-900 disabled:opacity-50"><ArchiveRestore size={15} /> {t("calls.archive.restore")}</button>
+              ) : lead?.stage === "UNQUALIFIED" && (
+                <button onClick={() => archive.mutate(true)} disabled={archive.isPending} className="flex items-center gap-1.5 text-sm text-slate-600 hover:text-slate-900 disabled:opacity-50"><Archive size={15} /> {t("calls.archive.do")}</button>
+              )}
+            </div>
             <div className="flex gap-2">
               <button onClick={onClose} className="rounded-lg border border-slate-200 px-4 py-2 text-sm">{t("calls.cancel")}</button>
               <button disabled={!ready || save.isPending} onClick={() => save.mutate()} className="rounded-lg bg-brand-800 px-5 py-2 text-sm font-semibold text-white transition hover:bg-brand-700 disabled:opacity-50">{save.isPending ? t("calls.saving") : t("calls.save")}</button>
@@ -908,6 +924,61 @@ function LeadRecordingRow({ leadId, rec, sub, canDelete, onDelete }: { leadId: s
         )}
         {canDelete && <button onClick={onDelete} title={t("calls.rec.delete")} className="rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"><Trash2 size={14} /></button>}
       </div>
+    </div>
+  );
+}
+
+/** Arxiv: "Sifatsiz lead" bosqichida 5 kundan oshgan (yoki qo'lda arxivlangan) lidlar */
+function ArchiveList({ canEdit, onOpen }: { canEdit: boolean; onOpen: (l: Lead) => void }) {
+  const { t } = useLanguage();
+  const fmtDT = useFmtDT();
+  const qc = useQueryClient();
+  const [q, setQ] = useState("");
+  const { data = [], isLoading } = useQuery({ queryKey: ["calls", "leads", "archived"], queryFn: fetchArchivedLeads });
+  const restore = useMutation({ mutationFn: unarchiveLead, onSuccess: () => qc.invalidateQueries({ queryKey: ["calls", "leads"] }) });
+  const s = q.trim().toLowerCase(), digits = q.replace(/\D/g, "");
+  const items = !s ? data : data.filter((l) => l.name.toLowerCase().includes(s) || (!!digits && (l.phone ?? "").replace(/\D/g, "").includes(digits)));
+  return (
+    <div>
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+        <p className="text-sm text-slate-500">{t("calls.archive.desc", { n: 5 })}</p>
+        <div className="relative">
+          <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t("calls.calls.search")} className="input w-64" style={{ paddingLeft: 36 }} />
+        </div>
+      </div>
+      <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
+        <table className="w-full min-w-[760px] text-sm">
+          <thead className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
+            <tr><th className="px-4 py-3">{t("calls.archive.colLead")}</th><th className="px-4 py-3">{t("calls.archive.colReason")}</th><th className="px-4 py-3">{t("calls.archive.colUnqualified")}</th><th className="px-4 py-3">{t("calls.archive.colArchived")}</th><th className="px-4 py-3" /></tr>
+          </thead>
+          <tbody className="divide-y divide-slate-100">
+            {isLoading && <tr><td colSpan={5} className="px-4 py-8 text-center text-slate-400">{t("calls.loading")}</td></tr>}
+            {!isLoading && items.length === 0 && <tr><td colSpan={5} className="px-4 py-8 text-center text-slate-400">{t("calls.archive.empty")}</td></tr>}
+            {items.map((l) => (
+              <tr key={l.id} onClick={() => onOpen(l)} className="cursor-pointer hover:bg-slate-50">
+                <td className="px-4 py-3"><div className="font-medium text-slate-900">{l.name}</div>{l.phone && l.phone !== l.name && <div className="text-xs text-slate-500">{l.phone}</div>}</td>
+                <td className="px-4 py-3">
+                  <div className="flex flex-wrap gap-1">
+                    {(l.lossReasons ?? []).map((r) => <span key={r} className="rounded bg-rose-50 px-1.5 py-0.5 text-[11px] font-medium text-rose-700">{t(`calls.loss.short.${r}` as TranslationKey)}</span>)}
+                  </div>
+                  {l.lossNote && <div className="mt-0.5 line-clamp-1 text-xs italic text-slate-500">«{l.lossNote}»</div>}
+                </td>
+                <td className="whitespace-nowrap px-4 py-3 text-slate-600">{fmtDT(l.stageChangedAt)}</td>
+                <td className="whitespace-nowrap px-4 py-3 text-slate-600">{l.archivedAt ? fmtDT(l.archivedAt) : "—"}</td>
+                <td className="px-4 py-3 text-right">
+                  {canEdit && (
+                    <button onClick={(e) => { e.stopPropagation(); restore.mutate(l.id); }} disabled={restore.isPending} className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50">
+                      <ArchiveRestore size={13} /> {t("calls.archive.restore")}
+                    </button>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <p className="mt-2 text-xs text-slate-400">{t("calls.archive.hint")}</p>
     </div>
   );
 }

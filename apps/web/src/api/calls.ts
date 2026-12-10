@@ -23,6 +23,8 @@ export interface Lead {
   callbackAt: string | null;
   stageChangedAt: string;
   createdAt: string;
+  /** Arxivga o'tgan vaqt ("Sifatsiz lead" 5 kundan keyin avtomatik) */
+  archivedAt?: string | null;
   owner: { id: string; fullName: string; position?: string | null } | null;
   /** Rad etish sabablari (tanlansa lid "Sifatsiz lead"ga o'tadi) va mijoz so'ragan muddat */
   lossReasons?: LossReason[];
@@ -112,6 +114,10 @@ export async function fetchLeads() {
   const { data } = await apiClient.get<Lead[]>("/calls/leads");
   return data;
 }
+/** Arxivdagi (sifatsiz) lidlar - oxirgi arxivlanganlar birinchi */
+export const fetchArchivedLeads = async () => (await apiClient.get<Lead[]>("/calls/leads", { params: { archived: 1 } })).data;
+export const archiveLead = async (id: string) => (await apiClient.post(`/calls/leads/${id}/archive`)).data;
+export const unarchiveLead = async (id: string) => (await apiClient.post(`/calls/leads/${id}/unarchive`)).data;
 export async function createLead(payload: LeadInput & { name: string }) {
   const { data } = await apiClient.post<Lead>("/calls/leads", payload);
   return data;

@@ -193,6 +193,10 @@ export class TelephonyService implements OnModuleInit, OnModuleDestroy {
         })
       : await this.prisma.phoneCall.create({ data: { externalId: p.externalId, ...data } });
 
+    // Arxivdagi (sifatsiz) lidning raqamidan yana qo'ng'iroq keldi - lid Kanban'ga qaytadi
+    if (leadId && !existing && p.direction === "IN") {
+      await this.prisma.callLead.updateMany({ where: { id: leadId, archivedAt: { not: null } }, data: { archivedAt: null, unarchivedAt: new Date() } });
+    }
     // Lidga qilingan chiquvchi qo'ng'iroq yoki javob berilgan qo'ng'iroq - lidga birinchi javob (24 soatlik muddat uchun)
     if (leadId && (saved.direction === "OUT" || saved.status === "ANSWERED")) {
       await this.prisma.callLead.updateMany({
