@@ -2,6 +2,7 @@ import { BadRequestException, ForbiddenException, Injectable, Logger, NotFoundEx
 import { siteMode } from "../common/site-mode";
 import { PrismaService } from "../prisma/prisma.service";
 import { linkPreviousCalls } from "./link-calls";
+import { crmClientName, crmPhoneBook } from "./crm-client-phones";
 import { CrmService, type CrmContract } from "../crm/crm.service";
 import { SettingsService } from "../settings/settings.service";
 import { AuditLogService } from "../audit-log/audit-log.service";
@@ -743,9 +744,14 @@ export class CallsService implements OnModuleInit, OnModuleDestroy {
       this.prisma.user.findMany({ where: { extension: { not: null } }, select: { id: true, fullName: true, position: true, extension: true } }),
     ]);
     const byExt = new Map(staff.map((u) => [u.extension!, { id: u.id, fullName: u.fullName, position: u.position }]));
+    // Lidi yo'q qo'ng'iroq CRM mijoziniki bo'lsa - mijoz nomi ko'rsatiladi
+    const book = items.some((c) => !c.lead) ? await crmPhoneBook(this.prisma) : new Map<string, string>();
     const count = (f: (g: (typeof today)[number]) => boolean) => today.filter(f).reduce((s, g) => s + g._count, 0);
     return {
-      items: items.map(({ recordingFile, ...c }) => ({ ...c, hasRecording: !!recordingFile, operator: c.extension ? byExt.get(c.extension) ?? null : null })),
+      items: items.map(({ recordingFile, ...c }) => {
+        const clientName = c.lead ? null : crmClientName(book, c.phone);
+        return { ...c, hasRecording: !!recordingFile, operator: c.extension ? byExt.get(c.extension) ?? null : null, client: clientName === null ? null : { name: clientName || null } };
+      }),
       today: {
         in: count((g) => g.direction === "IN"),
         out: count((g) => g.direction === "OUT"),
@@ -817,6 +823,16 @@ export class CallsService implements OnModuleInit, OnModuleDestroy {
       : [];
     const manualBy = new Map(manual.map((m) => [`${m.crmOrg}:${m.clientId}`, m.phone]));
 
+    // Mijoz bilan bo'lgan qo'ng'iroqlar soni va oxirgisi (oxirgi 9 raqam bo'yicha)
+    const callStats = new Map<string, { count: number; lastAt: Date | null }>();
+    for (const g of await this.prisma.phoneCall.groupBy({ by: ["phone"], _count: true, _max: { startedAt: true } })) {
+      const k = g.phone.replace(/\D/g, "").slice(-9);
+      const cur = callStats.get(k) ?? { count: 0, lastAt: null };
+      cur.count += g._count;
+      if (g._max.startedAt && (!cur.lastAt || g._max.startedAt > cur.lastAt)) cur.lastAt = g._max.startedAt;
+      callStats.set(k, cur);
+    }
+
     const todayMs = startOfTodayTashkent().getTime();
     const items = contracts.map((c: CrmContract) => {
       const manualPhone = manualBy.get(`${c.organization}:${c.clientId}`) ?? null;
@@ -829,6 +845,10 @@ export class CallsService implements OnModuleInit, OnModuleDestroy {
         phone: manualPhone ?? c.phone,
         phoneSource: manualPhone ? ("manual" as const) : c.phone ? ("crm" as const) : null,
         daysToPayment,
+        calls: (() => {
+          const k = (manualPhone ?? c.phone ?? "").replace(/\D/g, "").slice(-9);
+          return k.length >= 7 ? callStats.get(k) ?? { count: 0, lastAt: null } : { count: 0, lastAt: null };
+        })(),
       };
     });
 
@@ -864,8 +884,8 @@ export class CallsService implements OnModuleInit, OnModuleDestroy {
     const normalized = normalizePhone(phone) ?? phone;
     await this.prisma.clientPhone.upsert({
       where: { crmOrg_clientId: { crmOrg: dto.crmOrg, clientId: dto.clientId } },
-      create: { crmOrg: dto.crmOrg, clientId: dto.clientId, phone: normalized, updatedById: actor.id },
-      update: { phone: normalized, updatedById: actor.id },
+      create: { crmOrg: dto.crmOrg, clientId: dto.clientId, phone: normalized, clientName: dto.clientName?.trim() || null, updatedById: actor.id },
+      update: { phone: normalized, updatedById: actor.id, ...(dto.clientName?.trim() ? { clientName: dto.clientName.trim() } : {}) },
     });
     await this.auditLog.record({ userId: actor.id, action: AuditAction.UPDATE, metadata: { kind: "clientPhone", crmOrg: dto.crmOrg, clientId: dto.clientId } });
     return { phone: normalized };
