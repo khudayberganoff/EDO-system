@@ -1,4 +1,5 @@
-import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from "@nestjs/common";
+import { BadRequestException, ForbiddenException, Injectable, Logger, NotFoundException, OnModuleDestroy, OnModuleInit } from "@nestjs/common";
+import { siteMode } from "../common/site-mode";
 import { PrismaService } from "../prisma/prisma.service";
 import { linkPreviousCalls } from "./link-calls";
 import { CrmService, type CrmContract } from "../crm/crm.service";
@@ -23,6 +24,8 @@ const REPORT_TOKEN_KEY = "call_report_token";
 /** Lidga qo'lda biriktirilgan suhbat yozuvlari */
 export const LEAD_RECORDINGS_DIR = path.resolve(process.cwd(), "uploads", ".private", "lead-recordings");
 const REC_LINK_TTL = 15 * 60_000;
+/** "Sifatsiz lead" shu muddatdan keyin avtomatik arxivga o'tadi */
+export const ARCHIVE_AFTER_DAYS = 5;
 /** Hisobot uchun lid maydonlari */
 const REPORT_SELECT = {
   id: true, createdAt: true, name: true, phone: true, source: true, stage: true, respondedAt: true, resolvedAt: true,
@@ -72,7 +75,37 @@ function startOfTodayTashkent(now = new Date()): Date {
 }
 
 @Injectable()
-export class CallsService {
+export class CallsService implements OnModuleInit, OnModuleDestroy {
+  private readonly logger = new Logger(CallsService.name);
+  private archiveTimer: NodeJS.Timeout | null = null;
+
+  onModuleInit() {
+    if (siteMode() === "edo") return;
+    setTimeout(() => void this.archiveStale(), 30_000).unref();
+    this.archiveTimer = setInterval(() => void this.archiveStale(), 15 * 60_000);
+    this.archiveTimer.unref();
+  }
+  onModuleDestroy() { if (this.archiveTimer) clearInterval(this.archiveTimer); }
+
+  /** "Sifatsiz lead" bosqichiga o'tganiga 5 kun bo'lgan lidlar arxivga o'tadi (qo'lda chiqarilgan bo'lsa - chiqarilganidan 5 kun keyin). */
+  async archiveStale() {
+    const cutoff = new Date(Date.now() - ARCHIVE_AFTER_DAYS * 86_400_000);
+    try {
+      const r = await this.prisma.callLead.updateMany({
+        where: {
+          stage: "UNQUALIFIED", archivedAt: null, stageChangedAt: { lte: cutoff },
+          OR: [{ unarchivedAt: null }, { unarchivedAt: { lte: cutoff } }],
+        },
+        data: { archivedAt: new Date() },
+      });
+      if (r.count) this.logger.log(`Arxivga o'tkazildi: ${r.count} ta sifatsiz lid`);
+      return r.count;
+    } catch (e) {
+      this.logger.warn(`Arxivlashda xato: ${(e as Error).message}`);
+      return 0;
+    }
+  }
+
   constructor(
     private prisma: PrismaService,
     private crm: CrmService,
@@ -284,12 +317,13 @@ export class CallsService {
     if (stage === "INFO_GIVEN" && prevStage !== "INFO_GIVEN" && !callbackAt) throw new BadRequestException("Qayta aloqa sanasi va vaqtini kiriting.");
   }
 
-  async leads(actor: Actor) {
+  /** Kanban (arxivlanmaganlar) yoki arxiv (archived = true; oxirgi arxivlanganlar birinchi) */
+  async leads(actor: Actor, archived = false) {
     await this.assertAccess(actor.role, "view");
     const { orgIds } = await this.scope(actor);
     const rows = await this.prisma.callLead.findMany({
-      where: { organizationId: { in: orgIds } },
-      orderBy: { updatedAt: "desc" },
+      where: { organizationId: { in: orgIds }, archivedAt: archived ? { not: null } : null },
+      orderBy: archived ? { archivedAt: "desc" } : { updatedAt: "desc" },
       take: 500,
       include: {
         owner: { select: { id: true, fullName: true, position: true } },
@@ -501,6 +535,8 @@ export class CallsService {
         note: dto.note === undefined ? undefined : dto.note.trim() || null,
         stage,
         stageChangedAt: changed ? now : undefined,
+        // Boshqa bosqichga qaytarilgan lid arxivdan chiqadi
+        ...(changed && stage !== "UNQUALIFIED" && lead.archivedAt ? { archivedAt: null } : {}),
         meetingAt,
         callbackAt,
         // Qayta aloqa vaqti o'zgarsa - yangi vaqtda yana eslatiladi
@@ -508,6 +544,20 @@ export class CallsService {
       },
       include: { owner: { select: { id: true, fullName: true, position: true } } },
     });
+  }
+
+  /** Qo'lda arxivlash (faqat "Sifatsiz lead") yoki arxivdan chiqarish (yana 5 kundan keyin avtomatik arxivlanadi) */
+  async setArchived(actor: Actor, id: string, archived: boolean) {
+    await this.assertAccess(actor.role, "edit");
+    const lead = await this.findLead(actor, id);
+    if (archived && lead.stage !== "UNQUALIFIED") throw new BadRequestException("Faqat «Sifatsiz lead» bosqichidagi lidni arxivlash mumkin.");
+    const updated = await this.prisma.callLead.update({
+      where: { id },
+      data: archived ? { archivedAt: new Date() } : { archivedAt: null, unarchivedAt: new Date() },
+      select: { id: true, archivedAt: true },
+    });
+    await this.auditLog.record({ userId: actor.id, action: AuditAction.UPDATE, metadata: { kind: "callLead", leadId: id, archived } });
+    return updated;
   }
 
   // ---------- Hisobot (Excel) va Power BI ----------
