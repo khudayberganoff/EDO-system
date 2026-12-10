@@ -1,8 +1,10 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CalendarClock, Pencil, Phone, Plus, Search, X } from "lucide-react";
+import { CalendarClock, PhoneIncoming, PhoneMissed, PhoneOutgoing, Pencil, Phone, Plus, Search, X } from "lucide-react";
 import clsx from "clsx";
-import { fetchCrmClients, setClientPhone, type CrmClient } from "../../api/calls";
+import { fetchCrmClients, fetchPhoneCalls, setClientPhone, type CrmClient } from "../../api/calls";
+import { CALL_STATUS, RecordingPlayer, fmtDur } from "./PhoneCallsTab";
+import { AnalysisBadge } from "./CallAnalysis";
 import { useLanguage } from "../../i18n/LanguageContext";
 import { LOCALE_OF } from "../../i18n/callsTranslations";
 import type { TranslationKey } from "../../i18n/translations";
@@ -41,6 +43,7 @@ export function ClientsTab({ canEdit }: { canEdit: boolean }) {
   const [sort, setSort] = useState<(typeof SORTS)[number]["key"]>("payment");
   const [search, setSearch] = useState("");
   const [editing, setEditing] = useState<CrmClient | null>(null);
+  const [callsOf, setCallsOf] = useState<CrmClient | null>(null);
   const q = search.trim();
   const { data, isLoading, error } = useQuery({
     queryKey: ["calls", "clients", filter, sort, q],
@@ -90,13 +93,18 @@ export function ClientsTab({ canEdit }: { canEdit: boolean }) {
                     <div className="text-xs text-slate-500">{c.contractKind === "LEASING" ? t("calls.clients.leasing") : t("calls.clients.murabaha")} · №{c.contractNumber ?? "—"}{c.endDate ? ` · ${t("calls.clients.ends", { date: fmtDate(c.endDate) })}` : ""}</div>
                   </td>
                   <td className="px-4 py-3">
-                    {c.phone ? (
+                    {c.phone ? (<>
                       <div className="flex items-center gap-1.5">
                         <a href={telHref(c.phone)} className="flex items-center gap-1.5 whitespace-nowrap font-medium text-emerald-700 hover:underline"><Phone size={13} /> {c.phone}</a>
                         {c.phoneSource === "manual" && <span className="rounded bg-sky-100 px-1.5 py-0.5 text-[10px] font-medium text-sky-700" title={t("calls.clients.manualHint")}>{t("calls.clients.manual")}</span>}
                         {canEdit && <button onClick={() => setEditing(c)} title={t("calls.clients.editPhone")} className="rounded p-1 text-slate-300 hover:bg-slate-100 hover:text-slate-600"><Pencil size={13} /></button>}
                       </div>
-                    ) : canEdit ? (
+                      {!!c.calls?.count && (
+                        <button onClick={() => setCallsOf(c)} className="mt-1 flex items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600 hover:bg-brand-50 hover:text-brand-800">
+                          <PhoneIncoming size={11} /> {t("calls.clients.callsN", { n: c.calls.count })}
+                        </button>
+                      )}
+                    </>) : canEdit ? (
                       <button onClick={() => setEditing(c)} className="flex items-center gap-1.5 rounded-lg border border-dashed border-amber-300 bg-amber-50 px-2.5 py-1 text-xs font-medium text-amber-800 hover:bg-amber-100"><Plus size={12} /> {t("calls.clients.addPhone")}</button>
                     ) : <span className="text-slate-300">—</span>}
                   </td>
@@ -127,6 +135,7 @@ export function ClientsTab({ canEdit }: { canEdit: boolean }) {
       {data?.enabled && <p className="mt-2 text-xs text-slate-400">{t("calls.clients.footnote")}</p>}
 
       {editing && <PhoneModal client={editing} onClose={() => setEditing(null)} />}
+      {callsOf && <ClientCallsModal client={callsOf} onClose={() => setCallsOf(null)} />}
     </div>
   );
 }
@@ -137,7 +146,7 @@ function PhoneModal({ client, onClose }: { client: CrmClient; onClose: () => voi
   const [phone, setPhone] = useState(client.manualPhone ?? client.phone ?? "");
   const [error, setError] = useState<string | null>(null);
   const save = useMutation({
-    mutationFn: (value: string) => setClientPhone({ crmOrg: client.organization, clientId: client.clientId, phone: value }),
+    mutationFn: (value: string) => setClientPhone({ crmOrg: client.organization, clientId: client.clientId, phone: value, clientName: client.clientName }),
     onSuccess: () => { qc.invalidateQueries({ queryKey: ["calls", "clients"] }); onClose(); },
     onError: (e: any) => {
       const m = e?.response?.data?.message;
@@ -164,6 +173,46 @@ function PhoneModal({ client, onClose }: { client: CrmClient; onClose: () => voi
             <button disabled={!phone.trim() || save.isPending} onClick={() => save.mutate(phone)} className="rounded-lg bg-brand-800 px-4 py-2 text-sm font-semibold text-white transition hover:bg-brand-700 disabled:opacity-50">{save.isPending ? t("calls.saving") : t("calls.save")}</button>
           </div>
         </div>
+      </div>
+    </div>
+  );
+}
+
+/** Mijoz bilan bo'lgan qo'ng'iroqlar: yozuvni tinglash va suhbat tahlili (Claude AI) */
+function ClientCallsModal({ client, onClose }: { client: CrmClient; onClose: () => void }) {
+  const { t, language } = useLanguage();
+  const digits = (client.phone ?? "").replace(/\D/g, "").slice(-9);
+  const { data, isLoading } = useQuery({ queryKey: ["calls", "phone-calls", "client", digits], queryFn: () => fetchPhoneCalls({ q: digits }), enabled: digits.length >= 7 });
+  const items = data?.items ?? [];
+  const fmt = (d: string) => new Date(d).toLocaleString(LOCALE_OF[language], { dateStyle: "short", timeStyle: "short" });
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/40 p-4" onClick={onClose}>
+      <div className="flex max-h-full w-full max-w-2xl flex-col rounded-2xl bg-white shadow-2xl" onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-start justify-between gap-3 border-b border-slate-100 px-5 py-4">
+          <div>
+            <h3 className="text-base font-semibold text-slate-900">{t("calls.clients.callsTitle")}</h3>
+            <p className="text-sm text-slate-500">{client.clientName} · {client.phone}</p>
+          </div>
+          <button onClick={onClose} className="text-slate-400 hover:text-slate-600"><X size={18} /></button>
+        </div>
+        <div className="flex-1 space-y-1.5 overflow-y-auto px-5 py-4">
+          {isLoading && <p className="py-6 text-center text-sm text-slate-400">{t("calls.loading")}</p>}
+          {!isLoading && items.length === 0 && <p className="py-6 text-center text-sm text-slate-400">{t("calls.calls.empty")}</p>}
+          {items.map((c) => (
+            <div key={c.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-slate-50 px-3 py-2 text-xs">
+              <span className="flex items-center gap-1.5 text-slate-700">
+                {c.direction === "OUT" ? <PhoneOutgoing size={13} className="text-sky-600" /> : c.status === "ANSWERED" ? <PhoneIncoming size={13} className="text-emerald-600" /> : <PhoneMissed size={13} className="text-rose-600" />}
+                {fmt(c.startedAt)}
+              </span>
+              <span className="text-slate-500">{t(CALL_STATUS[c.status].label)} · {fmtDur(c.durationSec)}{c.operator ? ` · ${c.operator.fullName}` : c.extension ? ` · ☎ ${c.extension}` : ""}</span>
+              <span className="flex items-center gap-2">
+                <AnalysisBadge target={{ callId: c.id }} brief={c.analysis} />
+                {(c.hasRecording || c.recordingUrl) && <RecordingPlayer callId={c.id} />}
+              </span>
+            </div>
+          ))}
+        </div>
+        <p className="border-t border-slate-100 px-5 py-3 text-xs text-slate-400">{t("calls.clients.callsHint")}</p>
       </div>
     </div>
   );

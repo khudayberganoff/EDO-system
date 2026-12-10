@@ -169,6 +169,8 @@ export interface PhoneCall {
   operator?: { id: string; fullName: string; position: string | null } | null;
   /** Claude AI suhbat tahlili holati */
   analysis?: AnalysisBrief | null;
+  /** Lidi yo'q, CRM mijozining raqami (nomi noma'lum bo'lsa - null) */
+  client?: { name: string | null } | null;
 }
 
 export async function fetchPhoneCalls(params: { direction?: string; status?: string; q?: string; leadId?: string }) {
@@ -232,6 +234,8 @@ export interface CrmClient {
   phoneSource: "crm" | "manual" | null;
   crmPhone: string | null;
   manualPhone: string | null;
+  /** Mijoz raqami bilan bo'lgan qo'ng'iroqlar (IP-telefoniya) */
+  calls?: { count: number; lastAt: string | null };
 }
 
 export interface ClientsResponse {
@@ -244,7 +248,7 @@ export async function fetchCrmClients(params: { q?: string; filter?: string; sor
   const { data } = await apiClient.get<ClientsResponse>("/calls/clients", { params });
   return data;
 }
-export async function setClientPhone(payload: { crmOrg: string; clientId: string; phone: string }) {
+export async function setClientPhone(payload: { crmOrg: string; clientId: string; phone: string; clientName?: string }) {
   const { data } = await apiClient.put<{ phone: string | null }>("/calls/clients/phone", payload);
   return data;
 }

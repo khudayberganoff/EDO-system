@@ -6,6 +6,7 @@ import { NotFoundException } from "@nestjs/common";
 import { PrismaService } from "../prisma/prisma.service";
 import { parseCall, samePhone, type ParsedCall } from "./telephony-parser";
 import { siteMode } from "../common/site-mode";
+import { crmClientName, crmPhoneBook } from "../calls/crm-client-phones";
 
 export const RECORDINGS_DIR = path.resolve(process.cwd(), "uploads", ".private", "recordings");
 export const AUDIO_TYPES: Record<string, string> = {
@@ -218,8 +219,8 @@ export class TelephonyService implements OnModuleInit, OnModuleDestroy {
     if (tail.length < 7) return true; // ichki/qisqa raqam - lid emas
     const prev = await this.prisma.phoneCall.findFirst({ where: { phone: { endsWith: tail }, externalId: { not: externalId } }, select: { id: true } });
     if (prev) return true;
-    const clients = await this.prisma.clientPhone.findMany({ select: { phone: true } });
-    return clients.some((c) => samePhone(c.phone, phone));
+    // CRM mijozi (CRM telefonlar ro'yxati yoki qo'lda qo'shilgan raqam) - lid emas, qo'ng'iroq "Mijozlar (CRM)"da ko'rinadi
+    return crmClientName(await crmPhoneBook(this.prisma), phone) !== null;
   }
 
   // ---------- Qo'ng'iroq yozuvlari ----------

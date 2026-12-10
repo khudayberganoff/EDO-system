@@ -77,7 +77,11 @@ export function PhoneCallsTab() {
                       <Icon size={15} className={c.direction === "OUT" ? "text-sky-600" : c.status === "ANSWERED" ? "text-emerald-600" : "text-rose-600"} /> {c.phone}
                     </a>
                   </td>
-                  <td className="px-4 py-3 text-slate-600">{c.lead && c.lead.name !== c.phone ? c.lead.name : <span className="text-slate-300">—</span>}</td>
+                  <td className="px-4 py-3 text-slate-600">
+                    {c.lead && c.lead.name !== c.phone ? c.lead.name
+                      : c.client ? <span className="flex items-center gap-1.5"><span className="rounded bg-violet-100 px-1.5 py-0.5 text-[10px] font-semibold text-violet-700">CRM</span>{c.client.name ?? t("calls.clients.crmClient")}</span>
+                      : <span className="text-slate-300">—</span>}
+                  </td>
                   <td className="px-4 py-3"><span className={clsx("inline-flex rounded-full px-2.5 py-1 text-xs font-medium", CALL_STATUS[c.status].tone)}>{t(CALL_STATUS[c.status].label)}</span></td>
                   <td className="px-4 py-3 text-slate-600">{fmtDur(c.durationSec)}</td>
                   <td className="px-4 py-3 text-slate-600">

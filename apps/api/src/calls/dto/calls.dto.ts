@@ -78,6 +78,7 @@ export class SetClientPhoneDto {
   @IsString() @MaxLength(100) clientId!: string;
   /** Bo'sh qator - qo'lda kiritilgan raqamni o'chiradi */
   @IsString() @MaxLength(50) phone!: string;
+  @IsOptional() @IsString() @MaxLength(300) clientName?: string;
 }
 
 export class SlaSettingsDto {
