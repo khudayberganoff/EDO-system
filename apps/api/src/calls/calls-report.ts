@@ -1,4 +1,5 @@
-import * as XLSX from "xlsx";
+import { Workbook } from "exceljs";
+import { addCharts, type ChartSeries, type ChartSpec } from "./xlsx-charts";
 import { businessHoursBetween, type WorkCalendar } from "./lead-sla";
 
 /**
@@ -156,16 +157,157 @@ export function buildSummary(leads: ReportLead[], cal: WorkCalendar, from: strin
 }
 export type ReportSummary = ReturnType<typeof buildSummary>;
 
-/** Excel: Xulosa, Lidlar, Kunlar, Manbalar, Rad etish sabablari, Loyiha turlari */
-export function buildWorkbook(leads: ReportLead[], cal: WorkCalendar, from: string, to: string): Buffer {
+/** Davr kunlarini diagramma uchun guruhlash: 62 kungacha - kunlar, 186 kungacha - haftalar, undan ko'p - oylar (veb-hisobot kabi) */
+function periodBuckets(days: ReportSummary["days"]) {
+  const mode: "day" | "week" | "month" = days.length <= 62 ? "day" : days.length <= 186 ? "week" : "month";
+  const keyOf = (d: string) => {
+    if (mode === "day") return d;
+    if (mode === "month") return d.slice(0, 7);
+    const x = new Date(`${d}T00:00:00Z`);
+    x.setUTCDate(x.getUTCDate() - ((x.getUTCDay() + 6) % 7));
+    return x.toISOString().slice(0, 10);
+  };
+  const out: { key: string; label: string; n: number; contacted: number }[] = [];
+  for (const d of days) {
+    const k = keyOf(d.day);
+    const last = out[out.length - 1];
+    if (last && last.key === k) { last.n += d.n; last.contacted += d.contacted; }
+    else out.push({ key: k, label: mode === "month" ? `${k.slice(5, 7)}.${k.slice(0, 4)}` : `${k.slice(8, 10)}.${k.slice(5, 7)}`, n: d.n, contacted: d.contacted });
+  }
+  return { mode, buckets: out };
+}
+
+const BRAND = "1E3A8A";
+const DATA_SHEET = "Diagramma jadvali";
+const DASH_SHEET = "Hisobot";
+
+/**
+ * Excel: birinchi varaq "Hisobot" - veb-hisobotdagi kabi ko'rsatkich kartochkalari va haqiqiy Excel diagrammalari
+ * (kelgan lidlar, bosqichlar, rad etish sabablari, manbalar, loyiha turlari, xodimlar); keyin jadvallar: Xulosa, Lidlar,
+ * Kunlar, Manbalar, Xodimlar, Rad etish sabablari, Loyiha turlari va diagrammalar ma'lumoti.
+ */
+export async function buildWorkbook(leads: ReportLead[], cal: WorkCalendar, from: string, to: string): Promise<Buffer> {
   const rows = leadRows(leads, cal);
   const s = buildSummary(leads, cal, from, to);
   const T = s.totals;
   const dash = (v: number | null) => (v === null ? "—" : v);
+  const wb = new Workbook();
+  wb.creator = "WAFA Call-markaz";
+  wb.created = new Date();
+
+  // ---------- Hisobot (dashboard) ----------
+  const d = wb.addWorksheet(DASH_SHEET, {
+    views: [{ showGridLines: false }], properties: { tabColor: { argb: "FF" + BRAND } },
+    // Chop etilganda A4 eniga sig'adi
+    pageSetup: { paperSize: 9, orientation: "portrait", fitToPage: true, fitToWidth: 1, fitToHeight: 0, margins: { left: 0.4, right: 0.4, top: 0.5, bottom: 0.5, header: 0.2, footer: 0.2 } },
+  });
+  d.columns = Array.from({ length: 12 }, () => ({ width: 12.5 }));
+  d.mergeCells("A1:L1");
+  d.getCell("A1").value = "Lidlar hisoboti";
+  d.getCell("A1").font = { size: 20, bold: true, color: { argb: "FF0F172A" } };
+  d.getRow(1).height = 30;
+  d.mergeCells("A2:L2");
+  d.getCell("A2").value = `Davr: ${from} — ${to}   ·   Tuzilgan: ${fmt(new Date())}`;
+  d.getCell("A2").font = { size: 10, color: { argb: "FF64748B" } };
+  const kpis: [string, number, string][] = [
+    ["KELGAN LIDLAR", T.n, ""],
+    ["ALOQAGA CHIQILGAN", T.contacted, pct(T.contacted, T.n)],
+    ["QAYTA ALOQA", T.followLeads, `jami ${T.followTotal} ta`],
+    ["UCHRASHUV+", T.meetings, pct(T.meetings, T.n)],
+    ["SHARTNOMA", T.contracts, pct(T.contracts, T.n)],
+    ["SIFATSIZ", T.unqualified, pct(T.unqualified, T.n)],
+  ];
+  const border = { style: "thin" as const, color: { argb: "FFE2E8F0" } };
+  kpis.forEach(([label, value, sub], i) => {
+    const c1 = String.fromCharCode(65 + i * 2), c2 = String.fromCharCode(66 + i * 2);
+    const tone = i === 4 ? "FF047857" : i === 5 ? "FFBE123C" : "FF0F172A";
+    for (const [r, v, font] of [
+      [4, label, { size: 9, bold: true, color: { argb: "FF94A3B8" } }],
+      [5, value, { size: 22, bold: true, color: { argb: tone } }],
+      [6, sub, { size: 9, color: { argb: "FF64748B" } }],
+    ] as const) {
+      d.mergeCells(`${c1}${r}:${c2}${r}`);
+      const cell = d.getCell(`${c1}${r}`);
+      cell.value = v as string | number;
+      cell.font = font;
+      cell.alignment = { horizontal: "left", vertical: "middle", indent: 1 };
+      for (const c of [c1, c2]) {
+        const x = d.getCell(`${c}${r}`);
+        x.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFF8FAFC" } };
+        x.border = { left: c === c1 ? border : undefined, right: c === c2 ? border : undefined, top: r === 4 ? border : undefined, bottom: r === 6 ? border : undefined };
+      }
+    }
+  });
+  d.getRow(5).height = 32;
+
+  // ---------- Diagrammalar uchun ma'lumot ----------
+  const { mode, buckets } = periodBuckets(s.days);
+  const workers = [...s.operators].sort((a, b) => b.handled - a.handled).slice(0, 15);
+  const tables: { col: number; head: string[]; rows: (string | number)[][] }[] = [
+    { col: 1, head: [mode === "day" ? "Kun" : mode === "week" ? "Hafta (dushanbadan)" : "Oy", "Kelgan lidlar", "Aloqaga chiqilgan"], rows: buckets.map((b) => [b.label, b.n, b.contacted]) },
+    { col: 5, head: ["Bosqich", "Lidlar"], rows: s.stages.map((x) => [STAGE_UZ[x.stage] ?? x.stage, x.n]) },
+    { col: 8, head: ["Rad etish sababi", "Lidlar"], rows: s.loss.map((x) => [x.reason === "NONE" ? "Sabab ko'rsatilmagan" : LOSS_UZ[x.reason] ?? x.reason, x.n]) },
+    { col: 11, head: ["Manba", "Kelgan lidlar", "Aloqaga chiqilgan", "Uchrashuv+", "Shartnoma", "Sifatsiz"], rows: s.sources.map((x) => [x.key, x.n, x.contacted, x.meetings, x.contracts, x.unqualified]) },
+    { col: 18, head: ["Loyiha turi", "Lidlar"], rows: s.categories.map((x) => [CATEGORY_UZ[x.category] ?? x.category, x.n]) },
+    { col: 21, head: ["Xodim", "Ishlagan lidlar", "Uchrashuv belgilagan", "Shartnoma", "Sifatsizga o'tkazgan"], rows: workers.map((x) => [x.key, x.handled, x.meetings, x.contracts, x.unqualified]) },
+  ];
+  const colL = (n: number) => { let x = "", k = n; while (k > 0) { const m = (k - 1) % 26; x = String.fromCharCode(65 + m) + x; k = Math.floor((k - 1) / 26); } return x; };
+  const ref = (col: number, n: number) => `'${DATA_SHEET}'!$${colL(col)}$2:$${colL(col)}$${n + 1}`;
+  const head = (col: number) => `'${DATA_SHEET}'!$${colL(col)}$1`;
+  const ser = (t: (typeof tables)[number], j: number, color: string, extra: Partial<ChartSeries> = {}): ChartSeries => ({
+    name: t.head[j], nameRef: head(t.col + j), ref: ref(t.col + j, t.rows.length), values: t.rows.map((r) => Number(r[j]) || 0), color, ...extra,
+  });
+  const cats = (t: (typeof tables)[number]) => ({ catRef: ref(t.col, t.rows.length), categories: t.rows.map((r) => String(r[0])) });
+  const [tPeriod, tStage, tLoss, tSrc, tCat, tWork] = tables;
+
+  const charts: ChartSpec[] = [];
+  let row = 7;
+  charts.push({
+    title: `Kelgan lidlar (${mode === "day" ? "kunlar" : mode === "week" ? "haftalar" : "oylar"} bo'yicha)`, dir: "col", ...cats(tPeriod),
+    series: [ser(tPeriod, 1, "BAE6FD", { labels: buckets.length <= 40 }), ser(tPeriod, 2, "0284C7")],
+    overlap: 100, gapWidth: 40, legend: true, from: { col: 0, row }, to: { col: 12, row: row + 18 },
+  });
+  row += 19;
+  const stageColors: Record<number, string> = {};
+  s.stages.forEach((x, i) => { if (x.stage === "CONTRACT") stageColors[i] = "10B981"; if (x.stage === "UNQUALIFIED") stageColors[i] = "FB7185"; });
+  charts.push({ title: "Hozirgi bosqichlar", dir: "bar", ...cats(tStage), series: [ser(tStage, 1, "0EA5E9", { labels: true, pointColors: stageColors })], gapWidth: 50, from: { col: 0, row }, to: { col: 6, row: row + 18 } });
+  charts.push({ title: "Rad etish sabablari", dir: "bar", ...cats(tLoss), series: [ser(tLoss, 1, "FB7185", { labels: true })], gapWidth: 50, from: { col: 6, row }, to: { col: 12, row: row + 18 } });
+  row += 19;
+  if (tSrc.rows.length) {
+    charts.push({
+      title: "Manbalar", dir: "col", ...cats(tSrc), legend: true, gapWidth: 80,
+      series: [ser(tSrc, 1, "BAE6FD", { labels: true }), ser(tSrc, 2, "0284C7", { labels: true }), ser(tSrc, 3, "6366F1", { labels: true }), ser(tSrc, 4, "10B981", { labels: true }), ser(tSrc, 5, "FB7185", { labels: true })],
+      from: { col: 0, row }, to: { col: 6, row: row + 18 },
+    });
+  }
+  charts.push({ title: "Loyiha turlari", dir: "bar", ...cats(tCat), series: [ser(tCat, 1, BRAND, { labels: true })], gapWidth: 60, from: { col: tSrc.rows.length ? 6 : 0, row }, to: { col: 12, row: row + 18 } });
+  row += 19;
+  if (tWork.rows.length) {
+    charts.push({
+      title: "Xodimlar", dir: "col", ...cats(tWork), legend: true, gapWidth: 80,
+      series: [ser(tWork, 1, "0284C7", { labels: true }), ser(tWork, 2, "6366F1", { labels: true }), ser(tWork, 3, "10B981", { labels: true }), ser(tWork, 4, "FB7185", { labels: true })],
+      from: { col: 0, row }, to: { col: 12, row: row + 18 },
+    });
+    row += 19;
+  }
+  d.mergeCells(`A${row + 1}:L${row + 1}`);
+  d.getCell(`A${row + 1}`).value = "Batafsil jadvallar keyingi varaqlarda: Xulosa, Lidlar (har bir lid), Kunlar, Manbalar, Xodimlar, Rad etish sabablari, Loyiha turlari.";
+  d.getCell(`A${row + 1}`).font = { size: 9, italic: true, color: { argb: "FF94A3B8" } };
+
+  // ---------- Jadvallar ----------
+  const table = (name: string, data: (string | number)[][], widths: number[], opts: { filter?: boolean } = {}) => {
+    const ws = wb.addWorksheet(name, { views: [{ state: "frozen", ySplit: 1 }] });
+    data.forEach((r) => ws.addRow(r));
+    widths.forEach((w, i) => { ws.getColumn(i + 1).width = w; });
+    const h = ws.getRow(1);
+    h.font = { bold: true, color: { argb: "FFFFFFFF" } };
+    h.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF" + BRAND } };
+    h.alignment = { vertical: "middle", wrapText: true };
+    h.height = 30;
+    if (opts.filter && data.length > 1) ws.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: data[0].length } };
+    return ws;
+  };
   const summary: (string | number)[][] = [
-    ["Lidlar hisoboti", `${from} — ${to}`],
-    ["Tuzilgan", fmt(new Date())],
-    [],
     ["Ko'rsatkich", "Qiymat", "Ulush"],
     ["Kelgan lidlar", T.n, ""],
     ["Aloqaga chiqilgan", T.contacted, pct(T.contacted, T.n)],
@@ -179,25 +321,28 @@ export function buildWorkbook(leads: ReportLead[], cal: WorkCalendar, from: stri
     ["Hozirgi bosqich", "Lidlar", "Ulush"],
     ...s.stages.map((x) => [STAGE_UZ[x.stage], x.n, pct(x.n, T.n)]),
   ];
-  const days: (string | number)[][] = [["Kun", "Lidlar", "Aloqaga chiqilgan", "Uchrashuv+", "Shartnoma", "Sifatsiz"], ...s.days.map((d) => [d.day, d.n, d.contacted, d.meetings, d.contracts, d.unqualified])];
-  const sources: (string | number)[][] = [["Manba", "Lidlar", "Aloqaga chiqilgan", "Uchrashuv+", "Shartnoma", "Sifatsiz", "Konversiya (shartnoma)"],
-    ...s.sources.map((x) => [x.key, x.n, x.contacted, x.meetings, x.contracts, x.unqualified, pct(x.contracts, x.n)])];
-  const operators: (string | number)[][] = [["Xodim", "Ishlagan lidlar", "Birinchi aloqa", "Qayta aloqalar", "Uchrashuv belgilagan", "Shartnoma", "Sifatsizga o'tkazgan"],
-    ...s.operators.map((x) => [x.key, x.handled, x.firstContacts, x.followUps, x.meetings, x.contracts, x.unqualified])];
-  const loss: (string | number)[][] = [["Rad etish sababi", "Lidlar", "Sifatsizlar ichida ulush"], ...s.loss.map((x) => [x.reason === "NONE" ? "Sabab ko'rsatilmagan" : LOSS_UZ[x.reason], x.n, pct(x.n, T.unqualified)])];
-  const cats: (string | number)[][] = [["Loyiha turi", "Lidlar", "Shartnoma", "O'rtacha summa (so'm)"], ...s.categories.map((x) => [CATEGORY_UZ[x.category], x.n, x.contracts, dash(x.avgAmount)])];
+  const sx = table("Xulosa", summary, [44, 14, 10]);
+  const stHead = sx.getRow(11);
+  stHead.font = { bold: true };
+  const lead = rows.length ? [Object.keys(rows[0]), ...rows.map((r) => Object.values(r) as (string | number)[])] : [["Bu davrda lid yo'q"]];
+  table("Lidlar", lead, rows.length ? Object.keys(rows[0]).map((k) => Math.min(40, Math.max(k.length + 2, 12))) : [20], { filter: true });
+  table("Kunlar", [["Kun", "Lidlar", "Aloqaga chiqilgan", "Uchrashuv+", "Shartnoma", "Sifatsiz"], ...s.days.map((x) => [x.day, x.n, x.contacted, x.meetings, x.contracts, x.unqualified])], [12, 10, 18, 12, 12, 10]);
+  table("Manbalar", [["Manba", "Lidlar", "Aloqaga chiqilgan", "Uchrashuv+", "Shartnoma", "Sifatsiz", "Konversiya (shartnoma)"],
+    ...s.sources.map((x) => [x.key, x.n, x.contacted, x.meetings, x.contracts, x.unqualified, pct(x.contracts, x.n)])], [20, 10, 18, 12, 12, 10, 22]);
+  table("Xodimlar", [["Xodim", "Ishlagan lidlar", "Birinchi aloqa", "Qayta aloqalar", "Uchrashuv belgilagan", "Shartnoma", "Sifatsizga o'tkazgan"],
+    ...s.operators.map((x) => [x.key, x.handled, x.firstContacts, x.followUps, x.meetings, x.contracts, x.unqualified])], [28, 16, 15, 15, 20, 12, 20]);
+  table("Rad etish sabablari", [["Rad etish sababi", "Lidlar", "Sifatsizlar ichida ulush"], ...s.loss.map((x) => [x.reason === "NONE" ? "Sabab ko'rsatilmagan" : LOSS_UZ[x.reason], x.n, pct(x.n, T.unqualified)])], [30, 10, 24]);
+  table("Loyiha turlari", [["Loyiha turi", "Lidlar", "Shartnoma", "O'rtacha summa (so'm)"], ...s.categories.map((x) => [CATEGORY_UZ[x.category], x.n, x.contracts, dash(x.avgAmount)])], [24, 10, 12, 22]);
+  // Diagrammalar ma'lumoti - oxirgi varaq (diagrammalar shu kataklarga havola qiladi)
+  const ds = wb.addWorksheet(DATA_SHEET);
+  for (const t of tables) {
+    t.head.forEach((h, j) => { const c = ds.getCell(1, t.col + j); c.value = h; c.font = { bold: true }; });
+    t.rows.forEach((r, i) => r.forEach((v, j) => { ds.getCell(i + 2, t.col + j).value = v; }));
+    t.head.forEach((h, j) => { ds.getColumn(t.col + j).width = j === 0 ? 24 : Math.max(10, h.length + 2); });
+  }
 
-  const wb = XLSX.utils.book_new();
-  const add = (name: string, ws: XLSX.WorkSheet, widths: number[]) => { ws["!cols"] = widths.map((w) => ({ wch: w })); XLSX.utils.book_append_sheet(wb, ws, name); };
-  add("Xulosa", XLSX.utils.aoa_to_sheet(summary), [44, 14, 10]);
-  const lw = rows.length ? Object.keys(rows[0]).map((k) => Math.min(40, Math.max(k.length + 2, 12))) : [20];
-  add("Lidlar", rows.length ? XLSX.utils.json_to_sheet(rows) : XLSX.utils.aoa_to_sheet([["Bu davrda lid yo'q"]]), lw);
-  add("Kunlar", XLSX.utils.aoa_to_sheet(days), [12, 10, 18, 12, 12, 10]);
-  add("Manbalar", XLSX.utils.aoa_to_sheet(sources), [20, 10, 18, 12, 12, 10, 22]);
-  add("Xodimlar", XLSX.utils.aoa_to_sheet(operators), [28, 16, 15, 15, 20, 12, 20]);
-  add("Rad etish sabablari", XLSX.utils.aoa_to_sheet(loss), [30, 10, 24]);
-  add("Loyiha turlari", XLSX.utils.aoa_to_sheet(cats), [24, 10, 12, 22]);
-  return XLSX.write(wb, { type: "buffer", bookType: "xlsx" }) as Buffer;
+  const buf = Buffer.from(await wb.xlsx.writeBuffer());
+  return addCharts(buf, DASH_SHEET, charts);
 }
 
 /** Power BI uchun CSV (UTF-8 BOM - Excel/Power BI kirill va o'zbek harflarini to'g'ri o'qiydi) */
